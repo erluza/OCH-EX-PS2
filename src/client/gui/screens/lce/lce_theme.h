@@ -43,6 +43,14 @@
 #define LCE_BTN_Y0    88.0f
 #define LCE_BTN_STEP  22.0f
 
+// Legacy Console / Heritage title-column metrics on the 480x272 canvas,
+// matched to OptiCraft Heritage's PS2 layout (232/455 = 51% wide, 15/256 =
+// 5.9% tall, 3 px gap, 18 px step on the 16:9 canvas).
+#define LCE_MENU_BTN_W    245.0f
+#define LCE_MENU_BTN_H     16.0f
+#define LCE_MENU_BTN_X    ((LCE_SCREEN_W - LCE_MENU_BTN_W) * 0.5f)
+#define LCE_MENU_BTN_STEP  19.0f
+
 #define LCE_TITLE_W  256.0f
 #define LCE_TITLE_H   46.0f
 #define LCE_TITLE_X  112.0f

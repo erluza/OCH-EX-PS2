@@ -7,11 +7,51 @@
 #include <malloc.h>
 
 unsigned int g_brightColor[16];
+unsigned int g_brightRenderColor[16];
 
 float g_brightRamp[16];
+float g_brightRenderRamp[16];
 
 float g_brightGamma = 0.0f;
 float g_nightVision = 0.0f;
+
+int g_legacyGamma = 0;
+
+namespace {
+float s_legacyGammaFloat[256];
+unsigned char s_legacyGammaByte[256];
+bool s_legacyGammaBuilt = false;
+void legacyGammaBuild() {
+    if (s_legacyGammaBuilt) return;
+    for (int i = 0; i < 256; i++) {
+        const float v = powf((float)i / 255.0f, 1.0f / 1.7f);
+        s_legacyGammaFloat[i] = v;
+        s_legacyGammaByte[i] = (unsigned char)(v * 255.0f + 0.5f);
+    }
+    s_legacyGammaBuilt = true;
+}
+}
+
+float legacyGammaChannelF(float c) {
+    if (!g_legacyGamma) return c;
+    if (c <= 0.0f) return 0.0f;
+    if (c >= 1.0f) return 1.0f;
+    legacyGammaBuild();
+    const float x = c * 255.0f;
+    int i = (int)x;
+    if (i >= 255) return 1.0f;
+    const float f = x - (float)i;
+    return s_legacyGammaFloat[i] + (s_legacyGammaFloat[i + 1] - s_legacyGammaFloat[i]) * f;
+}
+
+unsigned int legacyGammaABGR(unsigned int c) {
+    if (!g_legacyGamma) return c;
+    legacyGammaBuild();
+    const unsigned int r = s_legacyGammaByte[ c        & 0xFF];
+    const unsigned int g = s_legacyGammaByte[(c >> 8)  & 0xFF];
+    const unsigned int b = s_legacyGammaByte[(c >> 16) & 0xFF];
+    return (c & 0xFF000000u) | (b << 16) | (g << 8) | r;
+}
 
 void chunkInitBrightRamp(void) {
     const float amb = 0.05f;
@@ -66,6 +106,10 @@ void chunkInitBrightRamp(void) {
         unsigned int c = (unsigned int)(b * 255.0f + 0.5f);
         g_brightColor[i] = 0xFF000000u | (c << 16) | (c << 8) | c;
         g_brightRamp[i] = b;
+        const float rb = legacyGammaChannelF(b);
+        const unsigned int rc = (unsigned int)(rb * 255.0f + 0.5f);
+        g_brightRenderColor[i] = 0xFF000000u | (rc << 16) | (rc << 8) | rc;
+        g_brightRenderRamp[i] = rb;
     }
 
     for (int k = 0; k < 256; k++)

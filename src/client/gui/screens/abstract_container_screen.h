@@ -7,6 +7,14 @@
 
 static const float LCE_K = 22.0f / 26.0f;
 
+#if defined(PLATFORM_PS2)
+// OptiCraft Heritage legacy layouts are authored on a 455x256 canvas; these
+// convert those coordinates to ERLZ's 480x272 UI canvas at the same on-screen
+// size (both fill the 16:9 PS2 frame).
+static const float LCE_H_SX = 480.0f / 455.0f;
+static const float LCE_H_SY = 272.0f / 256.0f;
+#endif
+
 enum { LCE_ALIGN_LEFT, LCE_ALIGN_RIGHT, LCE_ALIGN_CENTRE };
 #if defined(PLATFORM_ANDROID)
 extern float g_openPanelW;
@@ -110,7 +118,7 @@ protected:
 #endif
     const float panelW, panelH;
     float px0;
-    const float py0;
+    float py0;
     float ptrX, ptrY;
     ContainerMenu menu;
 

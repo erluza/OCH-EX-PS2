@@ -38,6 +38,15 @@ static const LceGrid kGrids[] = {
     { INV_SLOT_START,  9, 3, CTR_BAR_X, 95.0f, CTR_CELL, false },
     { INV_USE_START,   9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false },
 };
+#elif defined(PLATFORM_PS2)
+// OptiCraft Heritage legacy inventory layout (GuiInventory legacy mode,
+// 184x186 on its 455x256 canvas) mapped onto the 480x272 PS2 canvas.
+static const LceGrid kGrids[] = {
+    { INV_ARMOR_START, 1, 4, 54.0f * LCE_H_SX, 11.0f * LCE_H_SY, 19.0f, false },
+
+    { INV_SLOT_START,  9, 3, 11.0f * LCE_H_SX, 98.0f * LCE_H_SY, 19.0f, false },
+    { INV_USE_START,   9, 1, 11.0f * LCE_H_SX, 159.0f * LCE_H_SY, 19.0f, false },
+};
 #else
 static const LceGrid kGrids[] = {
     { INV_ARMOR_START, 1, 4, 63.0f,  15.0f, 22.0f, false },
@@ -46,10 +55,15 @@ static const LceGrid kGrids[] = {
     { INV_USE_START,   9, 1, 11.0f, 212.0f, 22.0f, false },
 };
 #endif
+#if defined(PLATFORM_PS2)
+static const float CHAR_X = 78.0f * LCE_H_SX, CHAR_Y = 11.0f * LCE_H_SY;
+static const float CHAR_W = 53.0f * LCE_H_SX, CHAR_H = 72.0f * LCE_H_SY;
+static const float DOLL_SS = 30.0f * LCE_H_SY;
+#else
 static const float CHAR_X = 91.0f, CHAR_Y = 15.0f;
 static const float CHAR_W = 66.0f, CHAR_H = 88.0f;
-
 static const float DOLL_SS   = 34.0f;
+#endif
 static const float DOLL_FEET = 3.5f * 2.0f * K;
 static const float LOOK_DIST = 40.0f * K;
 
@@ -57,7 +71,11 @@ static const float DOLL_EYE  = 28.0f / 16.0f * DOLL_SS;
 
 struct LceInventoryScreen : LceContainerScreen {
     LceInventoryScreen()
+#if defined(PLATFORM_PS2)
+        : LceContainerScreen(184.0f * LCE_H_SX, 186.0f * LCE_H_SY, kGrids, 3, G_INV, G_USE, G_USE) {}
+#else
         : LceContainerScreen(220.0f, 245.0f, kGrids, 3, G_INV, G_USE, G_USE) {}
+#endif
 
     void initMenu(ContainerMenu& m) { inventoryMenuInit(m); }
     int tutorialState() const { return HINT_STATE_INVENTORY; }
@@ -109,20 +127,34 @@ struct LceInventoryScreen : LceContainerScreen {
     void drawUnder(MenuState& s) { ctrTabs(s, -1); }
 #else
     void drawUnder(MenuState& s) {
-
+#if defined(PLATFORM_PS2)
+        // Heritage drawLegacyPanel character window: 2 px white outer frame,
+        // 2 px dark top/left bevel, black interior.
+        const float bx = floorf(px0 + CHAR_X), by = floorf(py0 + CHAR_Y);
+        const float bw = floorf(CHAR_W + 0.5f), bh = floorf(CHAR_H + 0.5f);
+        guiFill(bx - 2.0f, by - 2.0f, bw + 4.0f, bh + 4.0f, 0xFFFFFFFFu);
+        guiFill(bx - 2.0f, by - 2.0f, bw + 2.0f, bh + 2.0f, 0xFF525252u);
+        guiFill(bx, by, bw, bh, 0xFF000000u);
+#else
         const float bx = px0 + CHAR_X, by = py0 + CHAR_Y, e = 2.0f;
         guiFill(bx, by, CHAR_W - 1.0f, CHAR_H - 1.0f, 0xFF0F0F0Fu);
         guiFill(bx, by + CHAR_H - e, CHAR_W, e, 0xFFEBEBEBu);
         guiFill(bx, by, e, CHAR_H, 0xFF373737u);
         guiFill(bx + CHAR_W - e, by, e, CHAR_H - 1.0f, 0xFFEBEBEBu);
         guiFill(bx, by, CHAR_W, e, 0xFF373737u);
+#endif
         float xd = (bx + CHAR_W / 2.0f) - ptrX;
         float yd = (by + CHAR_H - DOLL_FEET - DOLL_EYE) - ptrY;
         playerModelRenderInventory((int)bx, (int)by, (int)CHAR_W, (int)CHAR_H,
                                    bx + CHAR_W / 2.0f, by + CHAR_H - DOLL_FEET, DOLL_SS,
                                    xd, yd, LOOK_DIST, g_timerAlpha);
         g_renderer.StateSetDepthTestEnable(false);
+#if defined(PLATFORM_PS2)
+        fontDrawText(&s.font, floorf(px0 + 11.0f * LCE_H_SX), floorf(py0 + 88.0f * LCE_H_SY),
+                     "Inventory", 0xFF4E4E4Eu, 1.0f);
+#else
         drawGridLabel(s, G_INV, "Inventory");
+#endif
         drawEffects(s);
     }
 #endif
@@ -195,6 +227,8 @@ struct LceInventoryScreen : LceContainerScreen {
         textureBind(&s.guiAtlas);
 #if defined(PLATFORM_3DS)
         const float size = 32.0f;
+#elif defined(PLATFORM_PS2)
+        const float size = 17.0f;
 #else
         const float size = 16.0f;
 #endif

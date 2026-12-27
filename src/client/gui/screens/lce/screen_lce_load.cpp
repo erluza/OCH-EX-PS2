@@ -98,9 +98,6 @@ void LoadScreen::renderContent(LceState& s) {
     lcePackStrip(cx, py + LCE_LOADSET_PACKS_DY, cw, LCE_LOADSET_STRIP_H,
                  s.packSel, s.loadFocus == LS_PACKS);
 
-    lceCheckRow(cx + 1.0f, py + LCE_LOADSET_ONLINE_DY, "Online Game",
-                false, false, false);
-
     lceButton(cx, py + LCE_LOADSET_MORE_DY, "More Options",
               s.loadFocus == LS_MORE, true);
     lceButton(cx, py + LCE_LOADSET_LOAD_DY, "Load",

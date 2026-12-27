@@ -33,9 +33,15 @@ public:
 void SettingsScreen::renderContent(LceState& s) {
 
     lceLogo();
-    for (int i = 0; i < kCount; i++)
+    for (int i = 0; i < kCount; i++) {
+#if defined(PLATFORM_PS2)
+        lceButton(LCE_MENU_BTN_X, LCE_BTN_Y0 + i * LCE_MENU_BTN_STEP, kItems[i],
+                  s.settingsSel == i, true, LCE_MENU_BTN_W, LCE_MENU_BTN_H);
+#else
         lceButton(LCE_BTN_X, LCE_BTN_Y0 + i * LCE_BTN_STEP, kItems[i],
                   s.settingsSel == i, true);
+#endif
+    }
     if (s.confirmReset) {
 
         lceFill(0.0f, 0.0f, LCE_SCREEN_W, LCE_SCREEN_H, LCE_SHADE);

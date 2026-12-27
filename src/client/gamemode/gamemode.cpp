@@ -625,6 +625,21 @@ void gameModeInit(int gameType) {
     if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
     hintsInit(tutorial::tutorialMode());
 }
+
+bool gameModeIsCreative() {
+    return g_gameMode && g_gameMode->isCreative();
+}
+
+void gameModeSetCreative(bool creative) {
+    if (!g_gameMode || g_gameMode->isCreative() != creative) {
+        delete g_gameMode;
+        g_gameMode = creative ? (GameMode*)new CreativeMode()
+                              : (GameMode*)new SurvivalMode();
+    }
+    if (g_level.player && g_level.player->inventory)
+        g_level.player->inventory->setCreative(creative);
+    if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
+}
 void gameModeShutdown() {
     delete g_gameMode; g_gameMode = 0;
 

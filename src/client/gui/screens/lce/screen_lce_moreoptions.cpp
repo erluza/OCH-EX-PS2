@@ -53,27 +53,12 @@ const Row kRows[] = {
       "Turn off the constant, automatic saving of the world. If you later "
       "choose to save it could take a long time.",
       &LceState::moreDisableSave, PAGE_WORLD, true, false, false },
-    { "Trust Players",
-      "When disabled, players joining the game cannot build or mine until "
-      "authorised.",
-      &LceState::moreTrust, PAGE_WORLD, false, false, false },
     { "Fire Spreads",
       "When enabled, fire may spread to nearby flammable blocks.",
       &LceState::moreFireSpreads, PAGE_WORLD, false, false, false },
     { "TNT Explodes", "When enabled, TNT will explode when activated.",
       &LceState::moreTnt, PAGE_WORLD, false, false, false },
 
-    { "Online Game", "When enabled, the game will be an online game.",
-      &LceState::onlineGame, PAGE_GAME, false, false, false },
-    { "Invite Only", "When enabled, only invited players can join.",
-      &LceState::moreInviteOnly, PAGE_GAME, false, false, false },
-    { "Allow friends of friends",
-      "When enabled, friends of people on your Friends List can join the game.",
-      &LceState::moreAllowFoF, PAGE_GAME, false, false, false },
-    { "Player vs Player",
-      "When enabled, players can inflict damage on other players. Only affects "
-      "Survival mode.",
-      &LceState::morePvp, PAGE_GAME, false, false, false },
     { "Host Privileges",
       "When enabled, the host can toggle their ability to fly, disable "
       "exhaustion, and make themselves invisible from the in-game menu.",
@@ -114,12 +99,6 @@ bool hasSeed(const LceState& s) {
     return s.morePage == PAGE_WORLD && s.moreGenerate;
 }
 
-bool rowEnabled(const Row& r) {
-    return r.field != &LceState::onlineGame && r.field != &LceState::moreInviteOnly &&
-           r.field != &LceState::moreAllowFoF && r.field != &LceState::morePvp &&
-           r.field != &LceState::moreTrust;
-}
-
 int rowForIndex(const LceState& s, int index) {
     int at = hasSeed(s) ? 1 : 0;
     for (int i = 0; i < kRowCount; i++) {
@@ -140,7 +119,7 @@ int indexCount(const LceState& s) {
 bool indexEnabled(const LceState& s, int index) {
     if (hasSeed(s) && index == SEED_INDEX) return true;
     const int r = rowForIndex(s, index);
-    return r >= 0 && rowEnabled(kRows[r]);
+    return r >= 0;
 }
 
 int nextEnabled(const LceState& s, int from, int dir) {
@@ -262,14 +241,13 @@ void MoreOptionsScreen::renderContent(LceState& s) {
         if (!rowOnPage(kRows[i], s)) continue;
         if (kRows[i].gapBefore) y += LCE_MORE_GAP;
 
-        const bool live = rowEnabled(kRows[i]);
-        lceCheckRow(rx, y, kRows[i].label, live && s.*(kRows[i].field),
-                    s.moreSel == index, live);
+        lceCheckRow(rx, y, kRows[i].label, s.*(kRows[i].field),
+                    s.moreSel == index, true);
         y += LCE_CHECK_H;
         index++;
     }
 
-    lceTooltips("Select", "Back", 0, 0, kPageName[1 - s.morePage], 0, 0, 0, 0,
+    lceTooltips("Select", "Back", 0, 0, "", kPageName[1 - s.morePage], 0, 0, 0,
                 s.padHeld);
 }
 
@@ -293,14 +271,9 @@ void MoreOptionsScreen::handleInput(LceState& s, unsigned int pressed,
             return;
         }
         const int r = rowForIndex(s, s.moreSel);
-        if (r < 0 || !rowEnabled(kRows[r])) return;
+        if (r < 0) return;
         bool& v = s.*(kRows[r].field);
         v = !v;
-
-        if (kRows[r].field == &LceState::onlineGame && !v) {
-            s.moreInviteOnly = false;
-            s.moreAllowFoF = false;
-        }
     }
 }
 

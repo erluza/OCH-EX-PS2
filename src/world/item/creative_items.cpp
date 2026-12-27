@@ -270,7 +270,11 @@ struct Tab { const CreativeEntry* items; int n; const char* name; };
 
 const Tab kTabs[CREATIVE_TABS] = {
     TAB(kBuilding, "Building Blocks"),
+#if defined(PLATFORM_PS2)
+    TAB(kDecoration, "Decoration"),
+#else
     TAB(kDecoration, "Decorations"),
+#endif
     TAB(kRedstoneTransport, "Redstone & Transportation"),
     TAB(kMaterials, "Materials"),
     TAB(kFood, "Food"),

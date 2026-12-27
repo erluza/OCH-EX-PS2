@@ -522,7 +522,13 @@ int main(int argc, char* argv[]) {
 #elif defined(PLATFORM_3DS)
     g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips_3ds.png", TEX_FMT_5551);
 #elif defined(PLATFORM_TV)
-    g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips_ps2.png", TEX_FMT_5551);
+    g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips_ps2.png",
+#if defined(PLATFORM_PS2)
+                                     TEX_FMT_4444
+#else
+                                     TEX_FMT_5551
+#endif
+                                     );
 #else
     g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips.png", TEX_FMT_5551);
 #endif
@@ -543,7 +549,15 @@ int main(int argc, char* argv[]) {
 #elif defined(PLATFORM_WII)
     s.haveLogo         = loadTex16(&s.logo, "data/images/gui/title_wii.png", TEX_FMT_8888);
 #else
-    s.haveLogo         = loadTex16(&s.logo, "data/images/gui/title_ps2.png", TEX_FMT_8888);
+    extern int g_originalLogo;
+    s.haveLogo         = loadTex16(&s.logo,
+#if defined(PLATFORM_PS2)
+                                   g_originalLogo ? "data/images/gui/title_ps2_original.png"
+                                                  : "data/images/gui/title_ps2.png",
+#else
+                                   "data/images/gui/title_ps2.png",
+#endif
+                                   TEX_FMT_8888);
 #endif
 #elif defined(PLATFORM_ANDROID)
     extern float glesUiScale();
@@ -856,10 +870,40 @@ int main(int argc, char* argv[]) {
             extern int g_showFps, g_showCoords;
             extern int g_hideGui;
             extern bool g_photoPending;
+            extern void guiFill(float x, float y, float w, float h, unsigned int color);
 
             profBegin(PROF_XTEXT);
             if (!g_invOpen && !g_creativeOpen && !g_photoPending && !g_hideGui) {
-
+#if defined(PLATFORM_PS2)
+                // OptiCraft Heritage HUD info boxes: small translucent dark
+                // boxes at the top-left with white text (FPS / Position).
+                {
+                    const float SX = 480.0f / 455.0f, SY = 272.0f / 256.0f;
+                    const float padX = 4.0f * SX, padY = 2.0f * SY;
+                    const float boxH = 13.0f * SY, step = 12.0f * SY;
+                    float by = 12.75f;
+                    const float bx = 12.66f;
+                    auto box = [&](const char* text) {
+                        const int tw = fontTextWidth(&s.font, text);
+                        guiFill(bx, by, (float)tw + 2.0f * padX, boxH, 0x70101010u);
+                        fontDrawText(&s.font, bx + padX, by + padY - 1.0f, text, 0xFFFFFFFFu, 1.0f);
+                        by += step;
+                    };
+                    if (g_showFps) {
+                        char fpsBuf[32];
+                        std::snprintf(fpsBuf, sizeof(fpsBuf), "FPS: %d", (int)(fps + 0.5f));
+                        box(fpsBuf);
+                    }
+                    if (g_showCoords && g_worldBuilt && g_level.player) {
+                        char posBuf[48];
+                        std::snprintf(posBuf, sizeof(posBuf), "Position: %d, %d, %d",
+                                      (int)floorf(g_level.player->x),
+                                      (int)floorf(g_level.player->y - 1.62f),
+                                      (int)floorf(g_level.player->z));
+                        box(posBuf);
+                    }
+                }
+#else
                 float ty = 10.0f;
                 uiTopLeft(true);
                 if (g_showFps) {
@@ -1000,6 +1044,7 @@ int main(int argc, char* argv[]) {
                     fontDrawTextShadow(&s.font, 10, ty, posBuf, 0xFFE0E0E0u, 1.0f);
                 }
                 uiTopLeft(false);
+#endif
             }
             profEnd(PROF_XTEXT);
 

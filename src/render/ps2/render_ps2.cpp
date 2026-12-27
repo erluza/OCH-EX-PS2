@@ -51,8 +51,8 @@ const int SW = Renderer::SCREEN_WIDTH, SH = Renderer::SCREEN_HEIGHT;
 
 int FBW = 640;
 const int FBH = 448;
-int VX0 = (640 - SW) / 2;
-const int VY0 = (FBH - SH) / 2;
+int VX0 = 0;
+int VY0 = 0;
 int OFS_X = 2048 - 640 / 2;
 const int OFS_Y = 2048 - FBH / 2;
 bool s_wide = false, s_wideWanted = false;
@@ -61,8 +61,22 @@ float s_aspectK = (480.0f / 272.0f) / (4.0f / 3.0f);
 int s_uiShift[2] = { 0, 0 };
 bool s_uiFill = false;
 
-inline float uiX(float x) { return VX0 + s_uiShift[0] + x; }
-inline float uiY(float y) { return VY0 + s_uiShift[1] + y; }
+// PS2 UI scale: the 480x272 PSP canvas fills the whole PS2 widescreen
+// framebuffer (832x448), matching the Legacy Console / OptiCraft Heritage
+// anamorphic 16:9 UI at its default scale. In 4:3 the canvas is kept
+// aspect-correct: uniform 1.33x scale, centred vertically over the panorama.
+inline float uiScaleX() {
+    const float kx = (float)FBW / (float)SW, ky = (float)FBH / (float)SH;
+    return s_wide ? kx : (kx < ky ? kx : ky);
+}
+inline float uiScaleY() {
+    const float kx = (float)FBW / (float)SW, ky = (float)FBH / (float)SH;
+    return s_wide ? ky : (kx < ky ? kx : ky);
+}
+inline float uiOffX() { return 0.5f * ((float)FBW - (float)SW * uiScaleX()); }
+inline float uiOffY() { return 0.5f * ((float)FBH - (float)SH * uiScaleY()); }
+inline float uiX(float x) { return uiOffX() + (x + (float)s_uiShift[0]) * uiScaleX(); }
+inline float uiY(float y) { return uiOffY() + (y + (float)s_uiShift[1]) * uiScaleY(); }
 bool s_uiSpace = true;
 
 int FB_PAGES = 70;
@@ -637,7 +651,20 @@ void waitVsync() {
     while (PollSema(s_vsyncSema) >= 0) {}
     WaitSema(s_vsyncSema);
 
-    while (g_fpsCap30 && s_vblanks - s_presentedAt < 2) WaitSema(s_vsyncSema);
+    if (g_fpsCap30) {
+        // Default PS2 cap (the "60 FPS" unlock option is off): pace to 35 FPS
+        // instead of waiting two vblanks (25 FPS PAL / 30 FPS NTSC).
+        static unsigned long long s_nextUs = 0;
+        const unsigned long long period = 1000000ull / 35ull;
+        unsigned long long now = sysTimeUs64();
+        if (s_nextUs == 0 || now > s_nextUs + period * 4ull) s_nextUs = now;
+        while (now < s_nextUs) {
+            const unsigned long long rem = s_nextUs - now;
+            if (rem > 800ull) sysSleepUs((unsigned int)(rem - 400ull));
+            now = sysTimeUs64();
+        }
+        s_nextUs = (now > s_nextUs + period ? now : s_nextUs) + period;
+    }
     s_presentedAt = s_vblanks;
 }
 
@@ -1910,7 +1937,7 @@ bool vuDrawGen(Renderer::ePrimitiveType prim, int count, const void* data, Rende
     memset(c, 0, VU_CONST_QW * 16);
     memcpy(c, mvp, 16 * sizeof(float));
     if (ortho) {
-        c[16] = 0.5f * SW; c[17] = -0.5f * SH;
+        c[16] = 0.5f * (float)SW * uiScaleX(); c[17] = -0.5f * (float)SH * uiScaleY();
         c[20] = uiX(0.5f * SW) + OFS_X - 0.5f; c[21] = uiY(0.5f * SH) + OFS_Y - 0.5f;
     } else {
         c[16] = 0.5f * s_aspectK * FBW; c[17] = -0.5f * FBH;
@@ -2193,7 +2220,8 @@ void setLayout(bool wide, bool prog) {
     s_prog = prog;
 
     FBW = wide && !prog ? 832 : 640;
-    VX0 = (FBW - SW) / 2;
+    VX0 = 0;
+    VY0 = 0;
     OFS_X = 2048 - FBW / 2;
     s_aspectK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f);
     FB_PAGES = (FBW / 64) * ((FBH + 63) / 64);

@@ -22,7 +22,7 @@ const float BLEED   = 4.0f;
 const float TOTAL_W = 820.0f;
 const float PANO_H  = 144.0f;
 
-const float SCROLL  = 6.0f;
+const float SCROLL  = 4.56f;
 
 Texture s_tile[TILES];
 bool    s_loaded = false;

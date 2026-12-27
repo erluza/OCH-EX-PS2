@@ -10,6 +10,18 @@ namespace {
 const int CELL = 8;
 const int COLS = 16;
 const int LINE_HEIGHT = 10;
+
+#if defined(PLATFORM_PS2)
+// The PS2 widescreen framebuffer maps the 480x272 UI canvas by 1.7333x1.6471.
+// Drawing each 8px font texel at 3x3 output pixels (24px glyph cells, matching
+// OptiCraft Heritage's legacy font on the 1366x768 / 448p framebuffer) keeps
+// the bitmap font crisp and the same size as Heritage.
+const float kFontScaleX = 1.0546875f; // 8.4375 logical px -> 24.0 px wide
+const float kFontScaleY = 1.0625f;    // 8.5 logical px    -> 24.0 px tall
+#else
+const float kFontScaleX = 1.0f;
+const float kFontScaleY = 1.0f;
+#endif
 }
 
 static void measure(Font* out);
@@ -88,6 +100,27 @@ void fontFree(Font* f) {
 static void drawGlyphs(const Font* f, float x, float y, const char* text, unsigned int color, float scale) {
     textureBind(&f->tex);
 
+#if defined(PLATFORM_PS2)
+    const float sx = scale * kFontScaleX;
+    const float sy = scale * kFontScaleY;
+    float cursorX = x, cursorY = y;
+    for (const unsigned char* p = (const unsigned char*)text; *p; p++) {
+        unsigned char ch = *p;
+        if (ch == '\n') {
+            cursorX = x;
+            cursorY += f->lineHeight * sy;
+            continue;
+        }
+        int xt = ch % COLS;
+        int yt = ch / COLS;
+
+        spriteDraw(&f->tex, cursorX, cursorY,
+                   CELL * sx, CELL * sy,
+                  (float)(xt * CELL), (float)(yt * CELL), (float)CELL, (float)CELL,
+                  color);
+        cursorX += f->charWidth[ch] * sx;
+    }
+#else
     float cursorX = x, cursorY = y;
     for (const unsigned char* p = (const unsigned char*)text; *p; p++) {
         unsigned char ch = *p;
@@ -105,6 +138,7 @@ static void drawGlyphs(const Font* f, float x, float y, const char* text, unsign
                   color);
         cursorX += f->charWidth[ch] * scale;
     }
+#endif
 }
 
 void fontDrawText(const Font* f, float x, float y, const char* text, unsigned int color, float scale) {
@@ -115,8 +149,14 @@ void fontDrawTextShadow(const Font* f, float x, float y, const char* text, unsig
     unsigned int alphaByte = color & 0xFF000000u;
     unsigned int shadow = ((color & 0x00FCFCFCu) >> 2) | alphaByte;
 
+#if defined(PLATFORM_PS2)
+    const float offX = scale * kFontScaleX;
+    const float offY = scale * kFontScaleY;
+    drawGlyphs(f, x + offX, y + offY, text, shadow, scale);
+#else
     float off = floorf(scale); if (off < 1.0f) off = 1.0f;
     drawGlyphs(f, x + off, y + off, text, shadow, scale);
+#endif
     drawGlyphs(f, x, y, text, color, scale);
 }
 
@@ -124,6 +164,9 @@ void fontDrawTransformed(const Font* f, float x, float y, const char* text,
                          unsigned int color, float rotDeg, float scale,
                          bool centered) {
     float len = (float)fontTextWidth(f, text);
+#if defined(PLATFORM_PS2)
+    len /= kFontScaleX;
+#endif
     const float a  = rotDeg * 3.14159265f / 180.0f;
     const float cs = cosf(a) * scale, sn = sinf(a) * scale;
     const float startX = centered ? -len * 0.5f : 0.0f;
@@ -156,5 +199,10 @@ int fontTextWidth(const Font* f, const char* text) {
             len += f->charWidth[*p];
         }
     }
-    return len > maxLen ? len : maxLen;
+    const int raw = len > maxLen ? len : maxLen;
+#if defined(PLATFORM_PS2)
+    return (int)ceilf((float)raw * kFontScaleX);
+#else
+    return raw;
+#endif
 }

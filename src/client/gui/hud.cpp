@@ -36,6 +36,9 @@
 #include "client/gui/screens/lce/lce_widgets.h"
 #include "platform/path.h"
 #endif
+#if defined(PLATFORM_PS2)
+#include "client/gui/screens/lce/lce_assets.h"
+#endif
 #include "client/gui/strings.h"
 #include "world/level/tile/tile.h"
 #include "world/entity/boss/ender_dragon.h"
@@ -205,7 +208,13 @@ void hudChatMessage(const char* msg) {
 #else
 #define HB_S       2.0f
 #endif
+#if defined(PLATFORM_PS2)
+// 36 heritage units (36/256 of the canvas) below the hotbar, matching
+// legacyHudBottomInset() in OptiCraft Heritage.
+#define HB_BOTTOM  38.0f
+#else
 #define HB_BOTTOM  24.0f
+#endif
 #define HUD_HOTBAR_TOP (272.0f - 22.0f * HB_S - HB_BOTTOM)
 
 #if defined(PLATFORM_3DS)
@@ -866,7 +875,7 @@ void hotbarDraw(MenuState& s) {
     extern float g_timerAlpha;
     bossTick(screenUp);
     profBegin(PROF_XHDOLL);
-    playerModelRenderPaperDoll(g_timerAlpha, !screenUp && g_animatedCharacter);
+    playerModelRenderPaperDoll(g_timerAlpha, !screenUp && g_paperDoll);
     profEnd(PROF_XHDOLL);
 
     HudAlpha hudAlpha(screenUp ? (unsigned char)255 : hudAlpha255());
@@ -920,11 +929,37 @@ void hotbarDraw(MenuState& s) {
         const unsigned int selTint = (g_dropCharge >= 0.0f) ? 0xFF40FF40u : HUD_WHITE;
         const float selX = barX + (20.0f * inv->selected - 1.0f) * unit;
         if (lce) {
-
+#if defined(PLATFORM_PS2)
+            const Texture* hg = lceHeritageGui();
+            if (hg) {
+                // Heritage drawLegacyHotbarFrame: /gui/gui.png 182x22 strip,
+                // opaque frame strips, 50% slot interiors and the 24x24
+                // selection frame, stretched over the same bar rect.
+                textureBind(hg);
+                auto hs = [&](float sx, float sy, float sw, float sh,
+                              float dx, float dy, float dw, float dh, unsigned int col) {
+                    spriteDraw(hg, floorf(dx), floorf(dy), dw, dh, sx, sy, sw, sh, col);
+                };
+                hs(0, 0, 182, 3, barX, barY, 182 * unit, 3 * unit, HUD_WHITE);
+                hs(0, 19, 182, 3, barX, barY + 19 * unit, 182 * unit, 3 * unit, HUD_WHITE);
+                hs(0, 3, 3, 16, barX, barY + 3 * unit, 3 * unit, 16 * unit, HUD_WHITE);
+                for (int sl = 0; sl < 8; sl++)
+                    hs(sl * 20 + 19, 3, 4, 16, barX + (sl * 20 + 19) * unit, barY + 3 * unit,
+                       4 * unit, 16 * unit, HUD_WHITE);
+                hs(179, 3, 3, 16, barX + 179 * unit, barY + 3 * unit, 3 * unit, 16 * unit, HUD_WHITE);
+                for (int sl = 0; sl < 9; sl++)
+                    hs(sl * 20 + 3, 3, 16, 16, barX + (sl * 20 + 3) * unit, barY + 3 * unit,
+                       16 * unit, 16 * unit, 0x80FFFFFFu);
+                hs(0, 22, 24, 24, selX, barY - 1.0f * unit, 24 * unit, 24 * unit, selTint);
+            } else {
+#endif
             textureBind(&s.guiAtlas);
             spriteDraw(&s.guiAtlas, barX, barY, lceBarW, 22.0f * k, LA_H_HOTBAR_ITEM_BACK, HUD_WHITE);
             spriteDraw(&s.guiAtlas, floorf(selX), floorf(barY - k), 24.0f * k, 24.0f * k,
                        LA_H_HOTBAR_ITEM_SELECTED, selTint);
+#if defined(PLATFORM_PS2)
+            }
+#endif
         } else {
 
             textureBind(&s.guiAtlas);
@@ -1413,7 +1448,11 @@ int hudHint(ButtonHint* out, unsigned int logical, const char* label) {
     if (controlSchemeIsPadLayout()) {
         static const struct { unsigned int m; ButtonIcon i; } kPad[] = {
             { BTN_LTRIGGER, BTN_ICON_L2 },      { BTN_RTRIGGER, BTN_ICON_R2 },
+#if defined(PLATFORM_PS2)
+            { BTN_START,    BTN_ICON_START },   { BTN_SELECT,   BTN_ICON_SELECT },
+#else
             { BTN_START,    BTN_ICON_PS_START },{ BTN_SELECT,   BTN_ICON_PS_SELECT },
+#endif
         };
         for (unsigned i = 0; i < sizeof(kPad) / sizeof(kPad[0]); i++)
             if (kPad[i].m == phys) {
@@ -1504,8 +1543,13 @@ void gameHintsDraw(MenuState& s) {
         if (g_level.player->riding) n += hudHint(&h[n], BTN_START, "Exit");
         if (g_level.player->isInWaterQuiet()) n += hudHint(&h[n], BTN_START, "Swim Up");
 
+#if defined(PLATFORM_PS2)
+        n += hudHint(&h[n], ACT_INVENTORY, "Inventory");
+        n += hudHint(&h[n], ACT_CRAFT, g_level.player->inventory->isCreative() ? "Creative" : "Crafting");
+#else
         n += hudHint(&h[n], ACT_CRAFT, g_level.player->inventory->isCreative() ? "Creative" : "Crafting");
         n += hudHint(&h[n], ACT_INVENTORY, "Inventory");
+#endif
 
         if (t.useLabel)      n += hudHint(&h[n], BTN_LTRIGGER, t.useLabel);
         if (t.breakLabel)    n += hudHint(&h[n], BTN_RTRIGGER, t.breakLabel);

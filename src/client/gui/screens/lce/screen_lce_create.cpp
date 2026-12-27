@@ -73,9 +73,6 @@ void CreateScreen::renderContent(LceState& s) {
                  s.packSel,
                  s.createField == F_PACKS);
 
-    lceCheckRow(colX + 1.0f, py + LCE_CREATE_ONLINE_Y, "Online Game",
-                false, false, false);
-
     lceButton(colX, py + LCE_CREATE_MORE_Y, "More Options",
               s.createField == F_MORE, true);
     lceButton(colX, py + LCE_CREATE_MAKE_Y, "Create New World",

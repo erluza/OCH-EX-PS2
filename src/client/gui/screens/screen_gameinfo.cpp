@@ -4,6 +4,7 @@
 
 #include "client/player/player.h"
 #include "client/gui/screens/screen.h"
+#include "client/gui/screens/menu.h"
 #include "client/gui/screens/lce/lce_theme.h"
 #include "client/gui/screens/lce/lce_widgets.h"
 #include "client/gui/screens/lce/lce_assets.h"
@@ -12,12 +13,16 @@
 #include "gpu/texture.h"
 #include "client/gui/hud.h"
 #include "platform/audio/sound.h"
+#include "client/gamemode/gamemode.h"
 #include "world/level/level.h"
 #include "world/level/game_options.h"
+#include "world/level/world.h"
+#include "world/entity/entity.h"
 #include "world/entity/local_player.h"
 #include "world/inventory/inventory.h"
 
 extern Level g_level;
+extern World g_world;
 const char* pausePlayerName();
 
 bool g_gameInfoOpen = false;
@@ -38,6 +43,38 @@ int  s_sel = 0;
 
 bool s_invisible, s_fly, s_hunger;
 bool s_fire, s_tnt;
+
+// Host Options page (PS2 parity with OptiCraft Heritage's Host Options,
+// keeping ERLZ's existing Fire Spreads / TNT Explodes rows).
+enum HostRow {
+    HR_SHOW_FPS, HR_SHOW_COORDS, HR_SET_DAY, HR_GAME_MODE,
+    HR_KEEP_INVENTORY, HR_KILL_ENTITIES, HR_FIRE, HR_TNT, HR_DONE, HR_COUNT
+};
+
+bool optionBool(const char* label) {
+    int c = -1, r = -1;
+    return optionFind(label, &c, &r) && optionIndex(c, r) != 0;
+}
+
+void setOptionBool(const char* label, bool on) {
+    int c = -1, r = -1;
+    if (!optionFind(label, &c, &r)) return;
+    optionSetIndex(c, r, on ? 1 : 0);
+    optionsSave();
+}
+
+void hostSetDay() {
+    long dayStart = g_world.dayTime - g_world.dayTime % 24000L;
+    g_world.dayTime = dayStart + 1000L;
+}
+
+void hostKillEntities() {
+    for (size_t i = 0; i < g_level.entities.size(); ++i) {
+        Entity* e = g_level.entities[i];
+        if (!e || e->removed || e->isPlayer()) continue;
+        e->remove();
+    }
+}
 
 enum PlayerRow { ROW_INVISIBLE, ROW_FLY, ROW_HUNGER };
 int playerRows(int* out) {
@@ -168,12 +205,39 @@ void GameInfoScreen::handleInput(MenuState&, unsigned int pressed, unsigned int)
         }
         return;
     }
-    moveSel(pressed, 2);
+    moveSel(pressed, HR_COUNT);
     if (pressed & BTN_CIRCLE) { uiSound(UI_SFX_BACK); closeHostOptions(); return; }
     if (pressed & (BTN_CROSS | BTN_LEFT | BTN_RIGHT)) {
         uiSound(UI_SFX_PRESS);
-        if (s_sel == 0) s_fire = !s_fire;
-        else            s_tnt = !s_tnt;
+        switch (s_sel) {
+            case HR_SHOW_FPS:
+                setOptionBool("Show FPS", !optionBool("Show FPS"));
+                break;
+            case HR_SHOW_COORDS:
+                setOptionBool("Show Coordinates", !optionBool("Show Coordinates"));
+                break;
+            case HR_SET_DAY:
+                hostSetDay();
+                break;
+            case HR_GAME_MODE:
+                gameModeSetCreative(!(g_gameMode && g_gameMode->isCreative()));
+                break;
+            case HR_KEEP_INVENTORY:
+                gameRuleSet(RULE_KEEP_INVENTORY, !gameRule(RULE_KEEP_INVENTORY));
+                break;
+            case HR_KILL_ENTITIES:
+                hostKillEntities();
+                break;
+            case HR_FIRE:
+                s_fire = !s_fire;
+                break;
+            case HR_TNT:
+                s_tnt = !s_tnt;
+                break;
+            case HR_DONE:
+                closeHostOptions();
+                break;
+        }
     }
 }
 
@@ -230,14 +294,40 @@ void GameInfoScreen::renderContent(MenuState& s) {
         for (int i = 0; i < n; i++)
             lceCheckRow(PANEL_X + OPT_PAD, y0 + i * LCE_CHECK_H, rowLabel(rows[i]), *rowValue(rows[i]), s_sel == i);
     } else {
+#if defined(PLATFORM_PS2)
+        lceLogoMain();
+        const float hx = 142.0f, hy = 80.0f, hw = 196.0f, hh = 151.0f;
+        const float rx = hx + 8.0f, rw = hw - 16.0f;
+        lcePanel(hx, hy, hw, hh);
+        const float rowH = 15.0f, btnH = 14.0f;
+        float ry = hy + 8.0f;
+        auto hostButton = [&](float y, const char* label, bool focused) {
+            lceButton(rx, y + 0.5f, label, focused, true, rw, btnH);
+        };
+        lceCheckRow(rx, ry, "Show FPS", optionBool("Show FPS"), s_sel == HR_SHOW_FPS); ry += rowH;
+        lceCheckRow(rx, ry, "Show Coordinates", optionBool("Show Coordinates"), s_sel == HR_SHOW_COORDS); ry += rowH;
+        hostButton(ry, "Set Day", s_sel == HR_SET_DAY); ry += rowH;
+        hostButton(ry, (g_gameMode && g_gameMode->isCreative()) ? "Game Mode: Creative" : "Game Mode: Survival",
+                   s_sel == HR_GAME_MODE); ry += rowH;
+        lceCheckRow(rx, ry, "Keep Inventory", gameRule(RULE_KEEP_INVENTORY), s_sel == HR_KEEP_INVENTORY); ry += rowH;
+        hostButton(ry, "Kill Entities", s_sel == HR_KILL_ENTITIES); ry += rowH;
+        lceCheckRow(rx, ry, "Fire Spreads", s_fire, s_sel == HR_FIRE); ry += rowH;
+        lceCheckRow(rx, ry, "TNT Explodes", s_tnt, s_sel == HR_TNT); ry += rowH;
+        hostButton(ry, "Done", s_sel == HR_DONE);
+#else
         const float y0 = optionsPanel(2, false, "Host Options");
         lceCheckRow(PANEL_X + OPT_PAD, y0, "Fire Spreads", s_fire, s_sel == 0);
         lceCheckRow(PANEL_X + OPT_PAD, y0 + LCE_CHECK_H, "TNT Explodes", s_tnt, s_sel == 1);
+#endif
     }
 
     {
-        ButtonHint h[2];
+        ButtonHint h[4];
         int n = 0;
+#if defined(PLATFORM_PS2)
+        if (s_page == PAGE_HOST)
+            h[n++] = (ButtonHint){ BTN_ICON_DPAD, 0, "Navigate" };
+#endif
         h[n++] = menuFaceHint(true, "Select");
         h[n++] = menuFaceHint(false, "Back");
         buttonHintsDraw(s, h, n);

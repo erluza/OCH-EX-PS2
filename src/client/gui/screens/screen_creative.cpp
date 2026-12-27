@@ -17,6 +17,10 @@
 #include "world/item/creative_items.h"
 #include "world/level/level.h"
 #include "client/gui/game_hints.h"
+#if defined(PLATFORM_PS2)
+#include "platform/path.h"
+#include "gpu/texture.h"
+#endif
 
 extern Level g_level;
 
@@ -24,6 +28,21 @@ extern Level g_level;
 
 enum { G_PAL, G_USE };
 
+#if defined(PLATFORM_PS2)
+// OptiCraft Heritage Legacy creative layout (CreativeLayout.h): the 565x434
+// panel art is drawn at 227x174 on the 455x256 canvas. Mapped onto ERLZ's
+// 480x272 canvas with the same on-screen size.
+static const float CELL = 20.12f;
+static const float GRID_W = CELL * CREATIVE_COLS;
+static const float PANEL_W = 227.0f * LCE_H_SX;
+static const float PANEL_H = 174.0f * LCE_H_SY;
+static const float GRID_X = 13.46f, GRID_Y = 46.17f;
+static const float USE_X  = 23.21f, USE_Y  = 155.65f;
+static const LceGrid kGrids[] = {
+    { CRE_PALETTE_START, CREATIVE_COLS, CREATIVE_ROWS, GRID_X, GRID_Y, CELL, false, true },
+    { CRE_USE_START,     9,             1,             USE_X,  USE_Y,  CELL, false, true },
+};
+#else
 static const float CELL = 34.0f;
 static const float GRID_W = CELL * CREATIVE_COLS;
 static const float SB_GAP = 8.0f, SB_W = 27.0f;
@@ -42,9 +61,12 @@ static const LceGrid kGrids[] = {
     { CRE_USE_START,     9,             1,             USE_X,  USE_Y,  CELL, false },
 };
 #endif
+#endif
 static_assert(CRE_PALETTE_END - CRE_PALETTE_START == CREATIVE_PAGE, "menu slots != one page");
 
+#if !defined(PLATFORM_PS2)
 static const float PANEL_H = USE_Y + CELL + 8.0f;
+#endif
 static const float TAB_H   = 41.0f;
 
 static const float TAB_C = 4.0f, TAB_DC = 2.0f * TAB_C;
@@ -53,6 +75,14 @@ static float tabW(int t)   { return t == CREATIVE_TABS - 1 ? PANEL_W - tabX(t) :
 
 static const float LABEL_X = GRID_X, LABEL_Y = TAB_H + LCE_TITLE_Y, LABEL_W = GRID_W, LABEL_H = 8.0f;
 
+#if defined(PLATFORM_PS2)
+static const float ARROW_H = 6.0f, UP_Y = 31.0f;
+static const float TRACK_Y = 50.0f, TRACK_H = 82.0f, DOWN_Y = 132.0f;
+static const float TRACK_IN_X = 0.0f, TRACK_IN_W = 14.0f;
+static const float THUMB = 11.0f;
+static const float PANEL_BORDER = 0.0f;
+static const float SB_X = 214.0f, SB_W = 14.0f;
+#else
 static const float ARROW_H = 19.0f, UP_Y = GRID_Y - ARROW_H;
 static const float TRACK_Y = GRID_Y, TRACK_H = CELL * CREATIVE_ROWS + 2.0f;
 static const float DOWN_Y = TRACK_Y + TRACK_H;
@@ -64,6 +94,23 @@ static const float THUMB = 28.0f;
 static const float PANEL_BORDER = 3.0f * LA_PANEL_DRAW / LA_PANEL_CORNER;
 static const float SB_X = floorf((GRID_X + GRID_W + PANEL_W - PANEL_BORDER) / 2.0f
                                  - TRACK_IN_X - TRACK_IN_W / 2.0f + 0.5f);
+#endif
+
+#if defined(PLATFORM_PS2)
+namespace {
+Texture s_panelArt, s_iconArt, s_uiArt;
+int s_artState = 0;
+bool creativeArtEnsure() {
+    if (!s_artState) {
+        const bool a = textureLoad16(assetPath("data/images/gui/heritage_creative.png"), &s_panelArt, TEX_FMT_4444);
+        const bool b = textureLoad16(assetPath("data/images/gui/heritage_creative_icons.png"), &s_iconArt, TEX_FMT_4444);
+        const bool c = textureLoad16(assetPath("data/images/gui/heritage_creative_ui.png"), &s_uiArt, TEX_FMT_4444);
+        s_artState = (a && b && c) ? 1 : -1;
+    }
+    return s_artState > 0;
+}
+}
+#endif
 
 struct Cell { float x, y, w, h; };
 
@@ -75,7 +122,12 @@ struct LceCreativeScreen : LceContainerScreen {
     int  fromX = 0, fromY = 0;
 
     LceCreativeScreen()
-        : LceContainerScreen(PANEL_W, PANEL_H, kGrids, 2, -1, G_USE, G_USE) {}
+        : LceContainerScreen(PANEL_W, PANEL_H, kGrids, 2, -1, G_USE, G_USE) {
+#if defined(PLATFORM_PS2)
+        px0 = floorf((480.0f - PANEL_W) * 0.5f + 0.5f);
+        py0 = 34.0f;   // (256 - 174) * 2 / 5 mapped to the 272 canvas
+#endif
+    }
 
     void initMenu(ContainerMenu& m) { creativeMenuInit(m); carrying = false; }
 
@@ -269,7 +321,16 @@ struct LceCreativeScreen : LceContainerScreen {
     }
 
     bool extraInput(unsigned int pressed) {
-#if defined(PLATFORM_3DS)
+#if defined(PLATFORM_PS2)
+        // Heritage creative: L2/R2 switch category tabs, L1/R1 scroll the list.
+        // The menu alias also mirrors L1/R1 onto LTRIGGER/RTRIGGER, so handle
+        // the real shoulder bits first and ignore the alias.
+        bool l1 = (pressed & BTN_L1) != 0, r1 = (pressed & BTN_R1) != 0;
+        if (l1) setPage(page[tab] - 1);
+        else if (pressed & BTN_LTRIGGER) setTab(tab - 1);
+        if (r1) setPage(page[tab] + 1);
+        else if (pressed & BTN_RTRIGGER) setTab(tab + 1);
+#elif defined(PLATFORM_3DS)
         if (pressed & BTN_LTRIGGER) { const int t = tab - 1; goTab(t); if (t < 0) return true; }
         if (pressed & BTN_RTRIGGER) { const int t = tab + 1; goTab(t); if (t == CREATIVE_TABS) return true; }
 #else
@@ -299,14 +360,34 @@ struct LceCreativeScreen : LceContainerScreen {
     }
 
     int scrollHint(ButtonHint* h, int n) {
+#if defined(PLATFORM_PS2)
+        (void)h;
+        return n;
+#else
         if (startScrolls() && CreativeItems::pageCount(tab) > 1) {
             h[n++] = (ButtonHint){ BTN_ICON_START, BTN_START, "" };
             h[n++] = (ButtonHint){ BTN_ICON_DPAD, BTN_UP | BTN_DOWN, "Scroll" };
         }
         return n;
+#endif
     }
 
     int hints(ButtonHint* h) {
+#if defined(PLATFORM_PS2)
+        // Heritage GuiLegacyCreative::buildHintRow:
+        //   Cross Take, Square Clear Quick, Triangle Quick Move, Circle Exit
+        // (while carrying a stack the base container row Place All / Exit).
+        if (carrying || !menu.carried.isNull())
+            return LceContainerScreen::hints(h);
+        int n = 0;
+        const int under = slotUnder(ptrX, ptrY, 0, 0, 0);
+        const bool over = under >= CRE_PALETTE_START && under < CRE_PALETTE_END && !menu.slots[under].isNull();
+        if (over) h[n++] = menuFaceHint(true, "Take");
+        h[n++] = (ButtonHint){ BTN_ICON_SQUARE, BTN_SQUARE, "Clear Quick" };
+        if (over) h[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, BTN_TRIANGLE, "Quick Move" };
+        h[n++] = menuFaceHint(false, "Exit");
+        return n;
+#else
         int n = 0;
         int under = slotUnder(ptrX, ptrY, 0, 0, 0);
         const char* a = 0;
@@ -324,6 +405,7 @@ struct LceCreativeScreen : LceContainerScreen {
         h[n++] = (ButtonHint){ BTN_ICON_SQUARE, BTN_SQUARE, "Clear Quick Select" };
         if (y) h[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, BTN_TRIANGLE, y };
         return scrollHint(h, n);
+#endif
     }
 
     static void nine(MenuState& s, const Cell& c, float corner, float x, float y, float w, float h,
@@ -347,6 +429,82 @@ struct LceCreativeScreen : LceContainerScreen {
     }
 #else
     void drawPanel(MenuState& s) {
+#if defined(PLATFORM_PS2)
+        if (creativeArtEnsure()) {
+            const float X = px0, Y = py0;
+            const float kx = PANEL_W / 565.0f, ky = PANEL_H / 434.0f;
+            textureBind(&s_panelArt);
+            spriteDraw(&s_panelArt, floorf(X), floorf(Y), PANEL_W, PANEL_H,
+                       0.0f, 0.0f, (float)s_panelArt.realW, (float)s_panelArt.realH, 0xFFFFFFFFu);
+
+            // Selected tab art (first/last use the edge pieces, the last one
+            // mirrored left-right).
+            float artX, artW, artH;
+            int srcX, srcW, srcH;
+            if (tab == 0) {
+                artX = 0.0f; artW = 71.0f; artH = 65.0f; srcX = 80; srcW = 71; srcH = 65;
+            } else if (tab == CREATIVE_TABS - 1) {
+                artX = 565.0f - 71.0f; artW = 71.0f; artH = 65.0f; srcX = 160; srcW = 71; srcH = 65;
+            } else {
+                artX = 70.4f * tab - 1.8f; artW = 74.0f; artH = 67.0f; srcX = 0; srcW = 74; srcH = 67;
+            }
+            textureBind(&s_uiArt);
+            spriteDraw(&s_uiArt, floorf(X + artX * kx + 0.5f), floorf(Y + 0.5f),
+                       artW * kx, artH * ky,
+                       (float)srcX, 0.0f, (float)srcW, (float)srcH, 0xFFFFFFFFu);
+
+            // Tab icons (8 cells of 64x64 in a 4x2 atlas).
+            textureBind(&s_iconArt);
+            const float iw = 64.0f * kx, ih = 64.0f * ky;
+            for (int t = 0; t < CREATIVE_TABS; ++t) {
+                const float cx = 70.4f * t + 35.2f, cy = 29.0f;
+                const float lift = t == tab ? 1.0f * LCE_H_SY : 0.0f;
+                spriteDraw(&s_iconArt, floorf(X + cx * kx - iw * 0.5f + 0.5f),
+                           floorf(Y + cy * ky - ih * 0.5f - lift + 0.5f),
+                           iw, ih, (float)((t % 4) * 64), (float)((t / 4) * 64),
+                           64.0f, 64.0f, 0xFFFFFFFFu);
+            }
+
+            // Category title, centred above the grid.
+            const char* title = CreativeItems::tabName(tab);
+            const int tw = fontTextWidth(&s.font, title);
+            fontDrawText(&s.font, floorf(X + (PANEL_W - (float)tw) * 0.5f + 0.5f),
+                         floorf(Y + 31.0f * LCE_H_SY), title, 0xFF404040u, 1.0f);
+
+            const int n = CreativeItems::pageCount(tab);
+            if (n > 1) {
+                const float at = page[tab] / (float)(n - 1);
+                const float trackCx = 533.0f * kx;
+                const float cy0 = 50.0f * LCE_H_SY, cy1 = 132.0f * LCE_H_SY;
+                const float sz = 11.0f * LCE_H_SX;
+                const float cy = cy0 + (cy1 - cy0) * at;
+                textureBind(&s_uiArt);
+                spriteDraw(&s_uiArt, floorf(X + trackCx - sz * 0.5f + 0.5f),
+                           floorf(Y + cy - 10.8f * LCE_H_SY * 0.5f + 0.5f),
+                           sz, 10.8f * LCE_H_SY, 0.0f, 72.0f, 48.0f, 48.0f, 0xFFFFFFFFu);
+
+                const float aw = 9.0f * LCE_H_SX, ah = 5.0f * LCE_H_SY;
+                const float ax = X + 214.0f * LCE_H_SX - aw * 0.5f;
+                const float ayUp = Y + 38.0f * LCE_H_SY - ah * 0.5f;
+                const float ayDn = Y + 145.0f * LCE_H_SY - ah * 0.5f;
+                if (page[tab] > 0)
+                    spriteDraw(&s_uiArt, floorf(ax + 0.5f), floorf(ayUp + 0.5f), aw, ah,
+                               56.0f, 96.0f, 40.0f, 21.0f, 0xFFFFFFFFu);
+                if (page[tab] < n - 1)
+                    spriteDraw(&s_uiArt, floorf(ax + 0.5f), floorf(ayDn + 0.5f), aw, ah,
+                               56.0f, 72.0f, 40.0f, 21.0f, 0xFFFFFFFFu);
+                fontDrawTextShadow(&s.font, floorf(X + PANEL_W + 3.0f * LCE_H_SX),
+                                   floorf(Y + 34.0f * LCE_H_SY), "L1", 0xFFE0E0E0u, 1.0f);
+                fontDrawTextShadow(&s.font, floorf(X + PANEL_W + 3.0f * LCE_H_SX),
+                                   floorf(Y + 141.0f * LCE_H_SY), "R1", 0xFFE0E0E0u, 1.0f);
+            }
+            fontDrawTextShadow(&s.font, floorf(X - 14.0f * LCE_H_SX),
+                               floorf(Y + 8.0f * LCE_H_SY), "L2", 0xFFE0E0E0u, 1.0f);
+            fontDrawTextShadow(&s.font, floorf(X + PANEL_W + 3.0f * LCE_H_SX),
+                               floorf(Y + 8.0f * LCE_H_SY), "R2", 0xFFE0E0E0u, 1.0f);
+            return;
+        }
+#endif
         static const Cell kOff = { LA_C_CTAB_OFF }, kOffLast = { LA_C_CTAB_OFF_LAST },
             kOnL = { LA_C_CTAB_ON_LEFT }, kOnM = { LA_C_CTAB_ON_MIDDLE }, kOnR = { LA_C_CTAB_ON_RIGHT },
             kTop = { LA_C_BODY_TOP }, kUp = { LA_C_CSCROLL_UP }, kDown = { LA_C_CSCROLL_DOWN },

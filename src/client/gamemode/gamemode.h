@@ -33,6 +33,8 @@ extern const char*  g_breakRefuseFirst;
 
 extern GameMode* g_gameMode;
 void gameModeInit(int gameType);
+void gameModeSetCreative(bool creative);
+bool gameModeIsCreative();
 void gameModeShutdown();
 
 extern int g_useItemDelay;

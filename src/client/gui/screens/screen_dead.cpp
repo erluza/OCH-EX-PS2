@@ -103,8 +103,13 @@ void DeadScreen::renderContent(MenuState& s) {
 
     const float H = LCE_SCREEN_H;
     lceTextCentered(LCE_SCREEN_W * 0.5f, H / 4 + 20, "You Died!", LCE_WHITE, LCE_TEXT_2);
+#if defined(PLATFORM_PS2)
+    lceButton(LCE_MENU_BTN_X, H / 2 + 20, "Respawn",   s_deadSel == 0, active, LCE_MENU_BTN_W, LCE_MENU_BTN_H);
+    lceButton(LCE_MENU_BTN_X, H / 2 + 45, "Exit Game", s_deadSel == 1, active, LCE_MENU_BTN_W, LCE_MENU_BTN_H);
+#else
     lceButton(LCE_BTN_X, H / 2 + 20, "Respawn",   s_deadSel == 0, active);
     lceButton(LCE_BTN_X, H / 2 + 45, "Exit Game", s_deadSel == 1, active);
+#endif
 
     if (s_exitBox) {
         static const char* const kExit[3] = { "Cancel", "Exit and save", "Exit without saving" };

@@ -58,8 +58,13 @@ const Row kRows[] = {
     { LCE_SET_CONTROL,  "Dead Zone",             "Dead Zone" },
 
 #if defined(PLATFORM_TV)
-
     { LCE_SET_GRAPHICS, "Widescreen",            "Widescreen" },
+#if defined(PLATFORM_PS2)
+    { LCE_SET_GRAPHICS, "Original Logo",         "Original Logo" },
+    { LCE_SET_GRAPHICS, "Gamma",                 "Gamma" },
+#elif defined(PLATFORM_PC)
+    { LCE_SET_GRAPHICS, "Gamma",                 "Gamma" },
+#endif
 #endif
 #if defined(PLATFORM_WII)
     { LCE_SET_GRAPHICS, "Deflicker",             "Deflicker" },
@@ -76,13 +81,10 @@ const Row kRows[] = {
     { LCE_SET_GRAPHICS, "60 FPS",                "60 FPS" },
     { LCE_SET_GRAPHICS, "Mipmapping",            "Mipmapping" },
     { LCE_SET_GRAPHICS, "Render Clouds",         "Clouds" },
-#if defined(PLATFORM_PC)
-    { LCE_SET_GRAPHICS, "Gamma",                 "Gamma" },
-#endif
     { LCE_SET_GRAPHICS, "Interface Opacity",     "Interface Opacity" },
     { LCE_SET_GRAPHICS, "View Distance",         "View Distance" },
     { LCE_SET_GRAPHICS, "Leaves",                "Leaves" },
-#if !defined(PLATFORM_PC)
+#if !defined(PLATFORM_PC) && !defined(PLATFORM_PS2)
     { LCE_SET_GRAPHICS, "Brightness",            "Brightness" },
 #endif
     { LCE_SET_GRAPHICS, "Fog",                   "Fog" },
@@ -93,7 +95,7 @@ const Row kRows[] = {
 #endif
     { LCE_SET_UI,       "Display HUD",           "Hide GUI", true },
     { LCE_SET_UI,       "Display Hand",          "Display Hand" },
-    { LCE_SET_UI,       "Animated Character",    "Animated Character" },
+    { LCE_SET_UI,       "Paper Doll",            "Paper Doll" },
     { LCE_SET_UI,       "Show FPS",              "Show FPS" },
 #if !defined(PLATFORM_3DS)
     { LCE_SET_UI,       "Show Coordinates",      "Show Coordinates" },

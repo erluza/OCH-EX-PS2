@@ -3,6 +3,7 @@
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/panorama.h"
 #include "client/player/player.h"
+#include "client/gui/hud.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
 
@@ -39,6 +40,9 @@ void Screen::renderBackground(MenuState& s) {
     g_renderer.StateSetDepthTestEnable(false);
     if (g_worldBuilt)           drawRect(0.0f, 0.0f, 480.0f, 272.0f, 0x7F000000u);
     else if (!panoramaRender()) drawDirtBackground(s);
+#if defined(PLATFORM_PS2)
+    else guiFillGradient(0.0f, 0.0f, 480.0f, 272.0f, 0x18000000u, 0x50000000u);
+#endif
     g_renderer.StateSetDepthTestEnable(true);
 }
 

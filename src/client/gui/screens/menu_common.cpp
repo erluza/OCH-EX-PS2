@@ -430,10 +430,40 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
         row = { ctrUi(CTR_TOP, floorf((400 - rowW * k) / 2) - 6 * k, floorf(240 - 17 * k - up), k) };
     if (ctrMenuOn()) drawRect(-400, -3, 1200, 40, 0x60000000u);
 #endif
+#if defined(PLATFORM_PS2)
+    // OptiCraft Heritage's legacy hint row: 16 px icons and 8 px text scaled
+    // 0.85 around the row anchor, left aligned at x=20 on its 480p legacy
+    // canvas. In ERLZ logical units that is a 14.4 px icon cell (0.80 of the
+    // 18 px atlas cell), 0.85 text scale and a 17 px icon advance.
+    const float ts = 0.85f * scale;
+    const float is = 0.80f * scale;
+    const float iconW = 18.0f * is;
+    const float iconAdv = 17.0f * scale;
+    const float iconDy = -3.6f * scale;
+    const float gap = 5.4f * scale;
+    const unsigned int hintColor = 0xFFF0F0F0u;
+
+    int spareX, spareY;
+    g_renderer.UiSpare(&spareX, &spareY);
+    (void)spareX; (void)spareY;
+    float x = 21.0f * scale;
+    for (int i = 0; i < n; i++) {
+        const bool held = (g_heldButtons & hints[i].btn) != 0;
+        buttonIconDraw(hints[i].icon, x, y + iconDy, held, is, hintColor);
+        const float textW = hints[i].label[0] ? fontTextWidth(&s.font, hints[i].label) * ts : 0.0f;
+        if (hints[i].label[0])
+            fontDrawTextShadow(&s.font, x + iconW + 2.6f * scale, y,
+                               hints[i].label, hintColor, ts);
+        x += iconAdv + textW + gap;
+    }
+    (void)iconW;
+    return;
+#else
     const float BASE_H = 15.0f;
     const float MID    = (BASE_H - 1.0f) * 0.5f;
-
     const float TEXT_TOP = floorf(MID - 3.0f + 0.5f);
+    const float LABEL_GAP = 10.0f;
+    const unsigned int hintColor = 0xC8FFFFFFu;
 
     int spareX, spareY;
     g_renderer.UiSpare(&spareX, &spareY);
@@ -445,7 +475,7 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
         const ButtonIconRect r = buttonIconRect(hints[i].icon, held);
         const float iconTop = floorf(MID - (r.h - 1.0f) * 0.5f + 0.5f);
         buttonIconDraw(hints[i].icon, x, y + iconTop * scale, held, scale,
-                       0xC8FFFFFFu);
+                       hintColor);
 #if defined(PLATFORM_ANDROID)
 
         inputTouchHint(x, y - 3.0f, r.w * scale + (hints[i].label[0] ? 3.0f + fontTextWidth(&s.font, hints[i].label) : 0.0f) * scale,
@@ -454,11 +484,12 @@ void buttonHintsDraw(MenuState& s, const ButtonHint* hints, int n, float y, floa
         x += r.w * scale + 3.0f * scale;
         if (hints[i].label[0]) {
             fontDrawTextShadow(&s.font, x, y + TEXT_TOP * scale,
-                               hints[i].label, 0xFFE0E0E0u, scale);
-            x += fontTextWidth(&s.font, hints[i].label) * scale + 10.0f * scale;
+                               hints[i].label, hintColor, scale);
+            x += fontTextWidth(&s.font, hints[i].label) * scale + LABEL_GAP * scale;
         }
     }
     g_renderer.UiShift(0, 0);
+#endif
 }
 
 ButtonHint menuFaceHint(bool confirm, const char* label) {

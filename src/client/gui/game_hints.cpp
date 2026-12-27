@@ -956,6 +956,11 @@ void hintsWhatsThis(int itemId, int aux) {
 }
 
 bool hintsPopupUp() {
+#if defined(PLATFORM_PS2)
+    // OptiCraft Heritage's Legacy UI has no tutorial side panel; the PS2
+    // container screens stay centred like the reference screenshots.
+    return false;
+#endif
 
     static bool s_slid = false;
     static unsigned int s_goneAt = 0;
@@ -1273,6 +1278,9 @@ void hintsDraw(MenuState& s) {
     }
     taskTick(o != 0);
     if (!s_popup) return;
+#if defined(PLATFORM_PS2)
+    return;
+#endif
     const unsigned int age = HINTS_NOW_MS() - s_popupAt;
     if (!s_shown.noFade && age >= DISPLAY_MS) { s_popup = false; return; }
     extern bool g_photoPending, g_paused, g_deadScreen, g_gameInfoOpen;

@@ -6,6 +6,8 @@ struct Texture;
 struct Font;
 
 const Texture* lceGui(void);
+const Texture* lceHeritageGui(void);
+const Texture* lceHeritageCursor(void);
 const Font*    lceFont(void);
 
 bool lceHowtoLoad(const char* name);

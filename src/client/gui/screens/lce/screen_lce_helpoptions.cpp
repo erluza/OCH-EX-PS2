@@ -28,9 +28,13 @@ public:
 void HelpOptionsScreen::renderContent(LceState& s) {
     lceLogo();
     for (int i = 0; i < kCount; i++) {
-
+#if defined(PLATFORM_PS2)
+        lceButton(LCE_MENU_BTN_X, LCE_BTN_Y0 + i * LCE_MENU_BTN_STEP, kItems[i],
+                  s.helpSel == i, true, LCE_MENU_BTN_W, LCE_MENU_BTN_H);
+#else
         lceButton(LCE_BTN_X, LCE_BTN_Y0 + i * LCE_BTN_STEP, kItems[i],
                   s.helpSel == i, true);
+#endif
     }
     lceTooltips("Select", "Back", 0, 0, 0, 0, 0, 0, 0, s.padHeld);
 }

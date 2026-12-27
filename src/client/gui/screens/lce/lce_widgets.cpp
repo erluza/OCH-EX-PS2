@@ -22,6 +22,8 @@
 #if defined(PLATFORM_3DS)
 #include "render/c3d/ctr_screens.h"
 #endif
+#include "platform/path.h"
+#include "client/gui/hud.h"
 
 float lceSnap(float v) { return lceSnapF(v); }
 
@@ -133,21 +135,88 @@ void lceBlitTiledX(float sx, float sy, float sw, float sh,
     spriteDraw(gui, x + w - cap, y, cap, sh, sx + sw - cap, sy, cap, sh, tint);
 }
 
-void lceLogo(void) {
+static void lceLogoDraw(bool mainStyle) {
     MenuState* m = g_lce.menu;
-    if (!m || !m->haveLogo) return;
+    if (!m) return;
+#if defined(PLATFORM_PS2)
+    extern int g_originalLogo;
+    static int s_logoOriginal = -1;
+    if (s_logoOriginal < 0) s_logoOriginal = g_originalLogo;
+    else if (s_logoOriginal != g_originalLogo) {
+        s_logoOriginal = g_originalLogo;
+        if (m->haveLogo) textureFree(&m->logo);
+        m->haveLogo = textureLoad16(assetPath(g_originalLogo ? "data/images/gui/title_ps2_original.png"
+                                                             : "data/images/gui/title_ps2.png"),
+                                    &m->logo, TEX_FMT_8888);
+    }
+#endif
+    if (!m->haveLogo) return;
 #if defined(PLATFORM_3DS)
     const CtrTop top(ctrMenuOn() ? 70.0f : 0.0f);
 #endif
     textureBind(&m->logo);
     float x, y, w, h;
+#if defined(PLATFORM_PS2)
+    const float aspect = m->logo.realW > 0 ? (float)m->logo.realH / (float)m->logo.realW : (0.195f);
+    const float maxW = mainStyle ? 245.0f : 256.0f;
+    const float maxH = mainStyle ? 52.0f : 50.0f;
+    w = maxW;
+    h = w * aspect;
+    if (h > maxH) { h = maxH; w = h / aspect; }
+    x = floorf((LCE_SCREEN_W - w) * 0.5f + 0.5f);
+    y = mainStyle ? 27.0f : LCE_TITLE_Y;
+#else
+    (void)mainStyle;
     lceLogoRect(&x, &y, &w, &h);
+#endif
     spriteDraw(&m->logo, x, y, w, h, 0.0f, 0.0f, (float)m->logo.realW, (float)m->logo.realH, LCE_WHITE);
 }
+
+void lceLogo(void) {
+#if defined(PLATFORM_PS2)
+    lceLogoDraw(g_lce.screen == LCE_MAIN);
+#else
+    lceLogoDraw(false);
+#endif
+}
+
+void lceLogoMain(void) { lceLogoDraw(true); }
 
 void lceLogoRect(float* x, float* y, float* w, float* h) {
 #if defined(PLATFORM_3DS)
     *x = 80.0f; *y = 22.0f; *w = 320.0f; *h = 60.0f;
+    return;
+#endif
+#if defined(PLATFORM_PS2)
+    if (g_lce.screen == LCE_MAIN) {
+        // Main menu: Legacy Console / Heritage title placement, about half the
+        // screen wide and a tenth of the way down from the top edge. Heritage
+        // fits the title texture in a 68% x 19% box; the PS2 logos are wide, so
+        // the 51% width cap (245 units) matches its rendered rect exactly.
+        MenuState* m = g_lce.menu;
+        const float aspect = (m && m->logo.realW > 0)
+                                 ? (float)m->logo.realH / (float)m->logo.realW
+                                 : (100.0f / 512.0f);
+        const float maxW = 245.0f, maxH = 52.0f;
+        *w = maxW;
+        *h = *w * aspect;
+        if (*h > maxH) { *h = maxH; *w = *h / aspect; }
+        *x = floorf((LCE_SCREEN_W - *w) * 0.5f + 0.5f);
+        *y = 27.0f;
+        return;
+    }
+    // Other screens keep the classic top-edge title clear of their panels.
+    {
+        MenuState* m = g_lce.menu;
+        const float aspect = (m && m->logo.realW > 0)
+                                 ? (float)m->logo.realH / (float)m->logo.realW
+                                 : (100.0f / 512.0f);
+        *w = 256.0f;
+        *h = *w * aspect;
+        if (*h > 50.0f) { *h = 50.0f; *w = *h / aspect; }
+        *x = floorf((LCE_SCREEN_W - *w) * 0.5f + 0.5f);
+        *y = LCE_TITLE_Y;
+    }
     return;
 #endif
     int spareX, spareY;
@@ -164,6 +233,12 @@ void lceLogoRect(float* x, float* y, float* w, float* h) {
 void lceSplashSpot(float* cx, float* cy, float* box) {
 #if defined(PLATFORM_3DS)
     *cx = 350.0f; *cy = 80.0f; *box = LCE_SPLASH_BOX;
+    return;
+#endif
+#if defined(PLATFORM_PS2)
+    // Hang the splash off the bottom-right corner of the PS2 title like the
+    // Legacy Console / Heritage main menu.
+    *cx = 344.0f; *cy = 72.0f; *box = 78.0f;
     return;
 #endif
     int spareX, spareY;
@@ -249,8 +324,13 @@ void lceSplash(float cx, float cy, const char* text, float timeSec, float box) {
     const float peak = lceSplashScaleMax(wRaw, box);
     const float sss = peak * (pulse / 1.8f);
 
+#if defined(PLATFORM_PS2)
+    fontDrawTransformed(f, lceSnap(cx), lceSnap(cy), text,
+                        LCE_SPLASH_COL, -20.0f, sss, true);
+#else
     fontDrawTransformed(f, lceSnap(cx), lceSnap(cy), text,
                         LCE_SPLASH_COL, -17.0f, sss, true);
+#endif
 }
 
 void lceTextClipped(float x, float y, const char* s, unsigned int color,
@@ -370,17 +450,81 @@ static float textY(float y, float boxH, float scale) {
     return lceSnap(y + (boxH - LCE_TEXT_H * clampScale(scale)) * 0.5f);
 }
 
-void lceButton(float x, float y, const char* label, bool focused, bool enabled) {
-    if (enabled) PC_WIDGET(x, y, LCE_BTN_W, LCE_BTN_H, focused, PC_WIDGET_BUTTON);
+namespace {
+
+void blitButtonBg(float sx, float sy, float sw, float sh,
+                  float x, float y, float w, float h, unsigned int tint) {
+    const Texture* gui = lceGui();
+    if (!gui) return;
+    textureBind(gui);
+    x = lceSnap(x); y = lceSnap(y);
+    w = lceSnap(w); h = lceSnap(h);
+
+    const float capX = 4.0f;
+    auto band = [&](float dy, float dh, float sry, float srh) {
+        if (dh <= 0.0f) return;
+        spriteDraw(gui, x, dy, capX, dh, sx, sry, capX, srh, tint);
+        const float run = sw - 2.0f * capX;
+        for (float at = capX; at < w - capX; at += run) {
+            const float n = (w - capX - at) < run ? (w - capX - at) : run;
+            spriteDraw(gui, x + at, dy, n, dh, sx + capX, sry, n, srh, tint);
+        }
+        spriteDraw(gui, x + w - capX, dy, capX, dh, sx + sw - capX, sry, capX, srh, tint);
+    };
+
+    if (h == sh) {
+        band(y, sh, sy, sh);
+        return;
+    }
+    // Keep the 1px bevel crisp while the stone middle absorbs the height change.
+    const float capY = 2.0f;
+    band(y, capY, sy, capY);
+    band(y + capY, h - 2.0f * capY, sy + capY, sh - 2.0f * capY);
+    band(y + h - capY, capY, sy + sh - capY, capY);
+}
+
+}
+
+void lceButton(float x, float y, const char* label, bool focused, bool enabled,
+               float w, float h) {
+    if (enabled) PC_WIDGET(x, y, w, h, focused, PC_WIDGET_BUTTON);
     focused = menuFocusShown(focused);
 
-    if (!enabled)     lceBlitTiledX(LA_BTN_NORM, x, y, LCE_BTN_W, 4.0f, 0xFF787878u);
-    else if (focused) lceBlitTiledX(LA_BTN_OVER, x, y, LCE_BTN_W, 4.0f, LCE_WHITE);
-    else              lceBlitTiledX(LA_BTN_NORM, x, y, LCE_BTN_W, 4.0f, LCE_WHITE);
+#if defined(PLATFORM_PS2)
+    const Texture* hg = lceHeritageGui();
+    if (hg) {
+        // OptiCraft Heritage LegacyGuiButton: /gui/gui.png base (state 0
+        // disabled, 1 idle), mirrored about the middle so the 200 px art
+        // covers any width, with the blue gradient hover overlay on top.
+        textureBind(hg);
+        const float bx = lceSnap(x), by = lceSnap(y);
+        const float bw = lceSnap(w), bh = lceSnap(h);
+        const float lw = floorf(bw * 0.5f), rw = bw - lw;
+        const float sy = 46.0f + (enabled ? 20.0f : 0.0f);
+        spriteDraw(hg, bx, by, lw, bh, 0.0f, sy, lw, 20.0f, LCE_WHITE);
+        spriteDraw(hg, bx + lw, by, rw, bh, 200.0f - rw, sy, rw, 20.0f, LCE_WHITE);
+        if (enabled && focused) {
+            guiFillGradient(bx + 1.0f, by + 1.0f, bw - 2.0f, bh - 2.0f, 0x72EEB9AEu, 0x72C77F6Fu);
+            guiFill(bx + 2.0f, by + 2.0f, bw - 4.0f, 1.0f, 0x70FFF2EEu);
+            guiFill(bx + 2.0f, by + bh - 3.0f, bw - 4.0f, 1.0f, 0x807E4A40u);
+        }
+    } else {
+        if (!enabled)     blitButtonBg(LA_BTN_NORM, x, y, w, h, 0xFF787878u);
+        else if (focused) blitButtonBg(LA_BTN_OVER, x, y, w, h, LCE_WHITE);
+        else              blitButtonBg(LA_BTN_NORM, x, y, w, h, LCE_WHITE);
+    }
+    unsigned int col = !enabled ? 0xFFA0A0A0u : focused ? 0xFF00FFFFu : 0xFFF0F0F0u;
+    lceTextCentered(x + w * 0.5f, textY(y, h, LCE_TEXT_1),
+                    label, col, LCE_TEXT_1);
+#else
+    if (!enabled)     blitButtonBg(LA_BTN_NORM, x, y, w, h, 0xFF787878u);
+    else if (focused) blitButtonBg(LA_BTN_OVER, x, y, w, h, LCE_WHITE);
+    else              blitButtonBg(LA_BTN_NORM, x, y, w, h, LCE_WHITE);
 
     unsigned int col = !enabled ? LCE_DISABLED : focused ? LCE_ACCENT : LCE_TEXT_COL;
-    lceTextFlatCentered(x + LCE_BTN_W * 0.5f, textY(y, LCE_BTN_H, LCE_TEXT_1),
+    lceTextFlatCentered(x + w * 0.5f, textY(y, h, LCE_TEXT_1),
                         label, col, LCE_TEXT_1);
+#endif
 }
 
 void lceRow(float x, float y, const char* label, bool focused, bool enabled,
@@ -635,8 +779,8 @@ void lceTooltips(const char* a, const char* b, const char* sq, const char* tri,
     if (b)      h[n++] = menuFaceHint(false, b);
     if (sq)     h[n++] = (ButtonHint){ BTN_ICON_SQUARE,   BTN_SQUARE,   sq };
     if (tri)    h[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, BTN_TRIANGLE, tri };
-    if (l)      h[n++] = (ButtonHint){ BTN_ICON_L,        BTN_LTRIGGER, l };
-    if (r)      h[n++] = (ButtonHint){ BTN_ICON_R,        BTN_RTRIGGER, r };
+    if (l)      h[n++] = (ButtonHint){ menuShoulderIcon(false), BTN_LTRIGGER, l };
+    if (r)      h[n++] = (ButtonHint){ menuShoulderIcon(true),  BTN_RTRIGGER, r };
     if (start)  h[n++] = (ButtonHint){ BTN_ICON_START,    BTN_START,    start };
     if (select) h[n++] = (ButtonHint){ BTN_ICON_SELECT,   BTN_SELECT,   select };
     if (dpad)   h[n++] = (ButtonHint){ BTN_ICON_DPAD,     0,                 dpad };

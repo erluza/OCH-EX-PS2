@@ -34,6 +34,26 @@ enum ButtonIcon {
 struct ButtonIconRect { float x, y, w, h, pressedDx, pressedDy; };
 
 inline ButtonIconRect buttonIconRect(ButtonIcon i, bool pressed = false) {
+#if defined(PLATFORM_PS2)
+    // PS2 uses the Legacy Console / OptiCraft Heritage buttons_ps2 design:
+    // 32x32 cells (18 logical px on screen) in a 6-column atlas, plus the
+    // directional/stick glyphs in the last cells.
+    (void)pressed;
+    static const unsigned char kCell[BTN_ICON_COUNT] = {
+        5, 6,          // L, R (shoulder fallback -> L1/R1)
+        13, 14, 15, 16,// UP, DOWN, LEFT, RIGHT
+        3, 1, 2, 0,    // TRIANGLE, CIRCLE, SQUARE, CROSS
+        12, 11,        // START, SELECT
+        5, 6, 7, 8,    // L1, R1, L2, R2
+        9, 10,         // L3, R3
+        12, 11,        // PS_START, PS_SELECT
+        4,             // DPAD
+        17, 18, 19, 20 // ANALOG, LSTICK, RSTICK, ANALOG_TILT
+    };
+    static_assert(sizeof(kCell) == BTN_ICON_COUNT, "kCell out of step with ButtonIcon");
+    const int c = kCell[i];
+    return ButtonIconRect{ (float)((c % 6) * 34), (float)((c / 6) * 34), 18.0f, 18.0f, 0.0f, 0.0f };
+#endif
 #if defined(PLATFORM_WII)
 
     static_assert(BTN_ICON_COUNT == 25, "tools/mkicons_wii.py lists 25 icons");
@@ -87,7 +107,14 @@ inline void buttonIconDraw(ButtonIcon i, float x, float y, bool pressed = false,
     if (!g_btnIconsHave) return;
     const ButtonIconRect r = buttonIconRect(i, pressed);
     textureBind(&g_btnIcons);
+#if defined(PLATFORM_PS2)
+    // PS2 cells are 32x32 source texels (stride 34) drawn into an 18 px logical
+    // box (r.w x r.h).
+    (void)pressed;
+    spriteDraw(&g_btnIcons, x, y, r.w * scale, r.h * scale, r.x, r.y, 32.0f, 32.0f, color);
+#else
     spriteDraw(&g_btnIcons, x, y, r.w * scale, r.h * scale, r.x, r.y, r.w, r.h, color);
+#endif
 }
 
 #endif

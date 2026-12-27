@@ -317,6 +317,14 @@ static inline unsigned char rotFaceMask(unsigned char id) { return Tile::tiles[i
 
 extern unsigned int g_brightColor[16];
 extern float g_brightRamp[16];
+// Legacy Look / Heritage gamma (PS2 Graphics "Gamma", default ON): the
+// render-side copies carry pow(c, 1/1.7) while gameplay queries keep the
+// raw ramp so mob spawning and light level queries are unchanged.
+extern unsigned int g_brightRenderColor[16];
+extern float g_brightRenderRamp[16];
+extern int g_legacyGamma;
+unsigned int legacyGammaABGR(unsigned int c);
+float legacyGammaChannelF(float c);
 
 #define BRIGHT_GAMMA_MAX 1.0f
 extern float g_brightGamma;
@@ -337,7 +345,7 @@ void chunkInitBrightRamp(void);
 static inline unsigned int brightColorFloored(int raw, float floorB) {
     if (raw < 0)  raw = 0;
     if (raw > 15) raw = 15;
-    float b = g_brightRamp[raw];
+    float b = g_brightRenderRamp[raw];
     if (b > 1.0f)     b = 1.0f;
     else if (b <= floorB) b = floorB;
     unsigned int c = (unsigned int)(b * 255.0f + 0.5f);
@@ -411,7 +419,7 @@ static inline unsigned int mulColor(unsigned int a, unsigned int b) {
 #define LIGHT_KEY_LIT 0xFF
 extern unsigned int g_brightColor[16];
 static inline unsigned int lightKeyColor(int key) {
-    return key == LIGHT_KEY_LIT ? g_brightColor[15] : (((unsigned int)key << 24) | 0x00FFFFFFu);
+    return key == LIGHT_KEY_LIT ? g_brightRenderColor[15] : (((unsigned int)key << 24) | 0x00FFFFFFu);
 }
 
 static inline int lightKeyEmit(int key, int emit) {

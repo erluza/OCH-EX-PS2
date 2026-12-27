@@ -28,6 +28,7 @@ void lceBlitTiledX(float sx, float sy, float sw, float sh,
                    float x, float y, float w, float cap, unsigned int tint);
 
 void lceLogo(void);
+void lceLogoMain(void);
 
 void lceLogoRect(float* x, float* y, float* w, float* h);
 const int LCE_LOGO_TV_SPARE = 60;
@@ -64,7 +65,8 @@ int  lceWrapLines(const char* s, float maxW, LceTextLine* out, int maxLines);
 float lceDrawLine(float x, float y, const LceTextLine& line, unsigned int color,
                   bool shadow);
 
-void lceButton(float x, float y, const char* label, bool focused, bool enabled);
+void lceButton(float x, float y, const char* label, bool focused, bool enabled,
+               float w = LCE_BTN_W, float h = LCE_BTN_H);
 
 void lceRow(float x, float y, const char* label, bool focused, bool enabled,
             bool icon = false);

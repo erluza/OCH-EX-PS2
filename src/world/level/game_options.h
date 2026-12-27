@@ -30,6 +30,7 @@ bool gameOption(int hostOption);
 bool gameRule(int rule);
 
 void gameOptionSet(int hostOption, bool on);
+void gameRuleSet(int rule, bool on);
 
 typedef void (*GameOptionsPersist)(int hostOptions, int gameRules);
 void gameOptionsActivate(int hostOptions, int gameRules, GameOptionsPersist persist);

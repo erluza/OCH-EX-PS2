@@ -27,7 +27,14 @@ static inline float hudLceScale() {
     return g_hudStyle == HUD_SIZE_2 && k >= 1.0f ? (float)(int)(1.5f * k + 0.5f) / k : 1.0f;
 }
 #else
+#if defined(PLATFORM_PS2)
+// OptiCraft Heritage's 16:9 legacy HUD stretches its 182 px hotbar by 185/182
+// on the 455-unit canvas; on ERLZ's 480x272 canvas the same visual size is
+// (480/455) * (185/182).
+static inline float hudLceScale() { return (480.0f / 455.0f) * (185.0f / 182.0f); }
+#else
 static inline float hudLceScale() { return g_hudStyle == HUD_SIZE_3 ? 2.0f : g_hudStyle == HUD_SIZE_2 ? 1.5f : 1.0f; }
+#endif
 #endif
 
 #define HUD_POCKET_XP_SHIFT 14.0f

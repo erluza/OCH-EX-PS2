@@ -44,6 +44,8 @@ public:
 
     void reconfigure(int newTotalSlots, bool creative);
 
+    void          setCreative(bool creative) { _isCreative = creative; }
+
     bool          linkSlot(int selectionSlot, int inventorySlot);
     ItemInstance* getLinked(int selectionSlot);
 

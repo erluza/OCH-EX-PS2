@@ -18,6 +18,9 @@ enum {
 
 #if defined(PLATFORM_3DS)
 enum { CREATIVE_COLS = 8, CREATIVE_ROWS = 3 };
+#elif defined(PLATFORM_PS2)
+// OptiCraft Heritage's legacy creative grid is 10 x 5.
+enum { CREATIVE_COLS = 10, CREATIVE_ROWS = 5 };
 #else
 enum { CREATIVE_COLS = 10, CREATIVE_ROWS = 4 };
 #endif

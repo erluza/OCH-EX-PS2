@@ -27,6 +27,28 @@ const Texture* lceGui(void) {
 
 const Font* lceFont(void) { return g_uiFont; }
 
+namespace {
+Texture s_hgui;
+int s_hguiState = 0;
+}
+
+const Texture* lceHeritageGui(void) {
+    if (!s_hguiState)
+        s_hguiState = textureLoad16(assetPath("data/images/gui/heritage_gui.png"), &s_hgui, TEX_FMT_8888) ? 1 : -1;
+    return s_hguiState > 0 ? &s_hgui : 0;
+}
+
+namespace {
+Texture s_hcursor;
+int s_hcursorState = 0;
+}
+
+const Texture* lceHeritageCursor(void) {
+    if (!s_hcursorState)
+        s_hcursorState = textureLoad16(assetPath("data/images/gui/heritage_cursor.png"), &s_hcursor, TEX_FMT_4444) ? 1 : -1;
+    return s_hcursorState > 0 ? &s_hcursor : 0;
+}
+
 bool lceHowtoLoad(const char* name) {
     lceHowtoFree();
     if (!name) return false;

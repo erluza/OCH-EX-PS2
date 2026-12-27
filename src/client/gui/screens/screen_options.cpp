@@ -64,7 +64,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
         { 0,           "Hide GUI",         {"Off", "On", 0, 0}, 2, 0 },
 
-        { 0,           "Animated Character", {"Off", "On", 0, 0}, 2, 0 },
+        { 0,           "Paper Doll", {"Off", "On", 0, 0}, 2, 0 },
 
         { 0,           "Interface Opacity", {0, 0, 0, 0}, 11, 8, true, 0, 10 },
 
@@ -148,6 +148,8 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 #else
         { 0,          "Gamma",           {0, 0, 0, 0}, 11, 5, true, 0, 10 },
 #endif
+#elif defined(PLATFORM_PS2)
+        { 0,          "Gamma",           {"Off", "On", 0, 0}, 2, 1 },
 #else
         { 0,          "Brightness",      {0, 0, 0, 0}, 11, 0, true, 0, 10 },
 #endif
@@ -159,8 +161,13 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
         { 0,              "Fog",         {0, 0, 0, 0}, 11, 0, true, 0, 10 },
 #if defined(PLATFORM_TV)
+#if defined(PLATFORM_PS2)
+
+        { 0,              "Widescreen",  {"Off", "On", 0, 0}, 2, 1 },
+#else
 
         { 0,              "Widescreen",  {"Off", "On", 0, 0}, 2, 0 },
+#endif
 #endif
 #if defined(PLATFORM_WII)
         { 0,              "Deflicker",   {"Off", "On", 0, 0}, 2, 0 },
@@ -168,7 +175,8 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 #endif
 #if defined(PLATFORM_PS2)
 
-        { 0,              "Progressive Scan", {"Off", "On", 0, 0}, 2, 0 },
+        { 0,              "Progressive Scan", {"Off", "On", 0, 0}, 2, 1 },
+        { 0,              "Original Logo", {"Off", "On", 0, 0}, 2, 0 },
 #endif
 
     },
@@ -187,7 +195,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 };
 
 #if defined(PLATFORM_PS2)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 5, 14, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 5, 15, 9 };
 #elif defined(PLATFORM_WII)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 5, 15, 9 };
 #elif defined(PLATFORM_ANDROID)
@@ -206,13 +214,16 @@ extern int   g_fancyLeaves;
 extern int   g_cloudMode;
 
 bool g_bedrockFog = false;
+#if defined(PLATFORM_PS2)
+int  g_originalLogo = 0;
+#endif
 extern int   g_noMipmap;
 extern int   g_showFps;
 extern int   g_showCoords;
 extern int   g_difficulty;
 extern int   g_autosave;
 extern int   g_blockOutline;
-extern int   g_animatedCharacter;
+extern int   g_paperDoll;
 extern int   g_autoJump;
 extern int   g_fpsCap30;
 extern int   g_hudStyle;
@@ -401,7 +412,7 @@ static void optionsApply() {
     if (ai < 0) ai = 0; else if (ai > 8) ai = 8;
     g_autosave    = kAutosaveTicks[ai];
     g_blockOutline = g_optionValueIdx[CAT_GAME][ROW_BLOCKOUTLINE];
-    g_animatedCharacter = g_optionValueIdx[CAT_GAME][ROW_ANIMCHAR];
+    g_paperDoll = g_optionValueIdx[CAT_GAME][ROW_ANIMCHAR];
     g_autoJump     = g_optionValueIdx[CAT_CONTROLS][ROW_AUTOJUMP];
 #if defined(PLATFORM_ANDROID)
     extern int g_splitControls;
@@ -427,6 +438,7 @@ static void optionsApply() {
 #if defined(PLATFORM_PS2)
     renderPs2SetWidescreen(g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] != 0);
     renderPs2SetProgressive(g_optionValueIdx[CAT_GRAPHICS][ROW_PROGRESSIVE] != 0);
+    g_originalLogo = g_optionValueIdx[CAT_GRAPHICS][14];
 #elif defined(PLATFORM_WII)
     renderGxSetWidescreen(g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] != 0);
     renderGxSetDeflicker(g_optionValueIdx[CAT_GRAPHICS][ROW_DEFLICKER] != 0);
@@ -472,13 +484,29 @@ static void optionsApply() {
     void renderGlSetGamma(float slider);
     renderGlSetGamma(g_optionValueIdx[CAT_GRAPHICS][ROW_BRIGHTNESS] / 10.0f);
     float wantGamma = 0.0f;
-#else
-    float wantGamma = (g_optionValueIdx[CAT_GRAPHICS][ROW_BRIGHTNESS] / 10.0f) * BRIGHT_GAMMA_MAX;
-#endif
     if (wantGamma != g_brightGamma) {
         g_brightGamma = wantGamma;
         chunkInitBrightRamp();
     }
+#elif defined(PLATFORM_PS2)
+    // PS2 Graphics "Gamma": OptiCraft Heritage's Legacy Look gamma curve
+    // (pow(c, 1/1.7)), on by default.
+    extern int g_legacyGamma;
+    const int lg = g_optionValueIdx[CAT_GRAPHICS][ROW_BRIGHTNESS] != 0;
+    const bool gammaChanged = (lg != g_legacyGamma);
+    g_legacyGamma = lg;
+    g_brightGamma = 0.0f;
+    if (gammaChanged) {
+        chunkInitBrightRamp();
+        if (g_worldBuilt) worldMarkAllDirty(&g_world);
+    }
+#else
+    float wantGamma = (g_optionValueIdx[CAT_GRAPHICS][ROW_BRIGHTNESS] / 10.0f) * BRIGHT_GAMMA_MAX;
+    if (wantGamma != g_brightGamma) {
+        g_brightGamma = wantGamma;
+        chunkInitBrightRamp();
+    }
+#endif
 
     if (!g_worldBuilt) s_meshedGamma = g_brightGamma;
 }

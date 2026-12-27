@@ -22,6 +22,7 @@
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
 #include "client/gui/game_hints.h"
+#include "client/gui/screens/lce/lce_assets.h"
 #if defined(PLATFORM_ANDROID)
 #include "platform/android/android.h"
 int g_panelSize = 0;
@@ -277,6 +278,28 @@ void LceContainerScreen::drawPanel(MenuState& s) {
     ctrPanel(px0, py0, hasTabs() ? 203 : 240);
     return;
 #endif
+#if defined(PLATFORM_PS2)
+    // OptiCraft Heritage Legacy Console panel: light grey face, 3 px white
+    // top/left bevel and dark grey bottom/right bevel, 1 px black outline with
+    // the four corner pixels cut.
+    (void)s;
+    const float l = floorf(px0), t = floorf(py0), w = floorf(panelW), h = floorf(panelH);
+    const float r = l + w, b = t + h;
+    guiFill(l, t, w, h, 0xFFD3D3D3u);
+    guiFill(l, t, w - 3.0f, 3.0f, 0xFFFFFFFFu);
+    guiFill(l, t, 3.0f, h - 3.0f, 0xFFFFFFFFu);
+    guiFill(l + 3.0f, b - 3.0f, w - 3.0f, 3.0f, 0xFF717171u);
+    guiFill(r - 3.0f, t + 3.0f, 3.0f, h - 3.0f, 0xFF717171u);
+    guiFill(l + 1.0f, t - 1.0f, w - 2.0f, 1.0f, 0xFF000000u);
+    guiFill(l + 1.0f, b, w - 2.0f, 1.0f, 0xFF000000u);
+    guiFill(l - 1.0f, t + 1.0f, 1.0f, h - 2.0f, 0xFF000000u);
+    guiFill(r, t + 1.0f, 1.0f, h - 2.0f, 0xFF000000u);
+    guiFill(l, t, 1.0f, 1.0f, 0xFF000000u);
+    guiFill(r - 1.0f, t, 1.0f, 1.0f, 0xFF000000u);
+    guiFill(l, b - 1.0f, 1.0f, 1.0f, 0xFF000000u);
+    guiFill(r - 1.0f, b - 1.0f, 1.0f, 1.0f, 0xFF000000u);
+    return;
+#else
     const float U = UI_SCALE;
     float y = py0, h = panelH;
 #if defined(PLATFORM_ANDROID)
@@ -284,6 +307,22 @@ void LceContainerScreen::drawPanel(MenuState& s) {
 #endif
     drawNinePatch(s, LA_PANEL, LA_PANEL_CORNER, px0 / U, y / U, panelW / U, h / U,
                   LA_PANEL_DRAW / U, 0xFFFFFFFFu, &s.guiAtlas);
+#endif
+}
+
+namespace {
+
+#if defined(PLATFORM_PS2)
+// Heritage drawLegacyPanel slot: white bottom/right bevel, dark top/left
+// bevel, light grey sunken interior.
+void drawLegacySlotPs2(float x, float y, float cell) {
+    const float l = floorf(x), t = floorf(y);
+    guiFill(l, t, cell, cell, 0xFFFFFFFFu);
+    guiFill(l, t, cell - 1.0f, cell - 1.0f, 0xFF525252u);
+    guiFill(l + 1.0f, t + 1.0f, cell - 2.0f, cell - 2.0f, 0xFFA3A3A3u);
+}
+#endif
+
 }
 
 void LceContainerScreen::close() {
@@ -611,17 +650,28 @@ int LceContainerScreen::hints(ButtonHint* h) {
             else a = "Drop";
         }
     }
+#if defined(PLATFORM_PS2)
+    // Heritage order: Cross action, Square secondary, Triangle quick move,
+    // Circle Exit last.
+    if (a) h[n++] = menuFaceHint(true, a);
+    if (x) h[n++] = (ButtonHint){ BTN_ICON_SQUARE,   BTN_SQUARE,   x };
+    if (y) h[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, BTN_TRIANGLE, y };
+    h[n++] = menuFaceHint(false, "Exit");
+#else
     if (a) h[n++] = menuFaceHint(true, a);
     h[n++] = menuFaceHint(false, "Exit");
     if (x) h[n++] = (ButtonHint){ BTN_ICON_SQUARE,   BTN_SQUARE,   x };
     if (y) h[n++] = (ButtonHint){ BTN_ICON_TRIANGLE, BTN_TRIANGLE, y };
+#endif
     n += extraHints(&h[n]);
 
+#if !defined(PLATFORM_PS2)
     if (active && g_level.player && whatsThisOn()) {
         const int under = slotUnder(ptrX, ptrY, 0, 0, 0);
         if (under >= 0 && !menu.slots[under].isNull())
             h[n++] = (ButtonHint){ menuShoulderIcon(true), BTN_RTRIGGER, "What's This?" };
     }
+#endif
     return n;
 }
 
@@ -700,6 +750,9 @@ void LceContainerScreen::renderContent(MenuState& s) {
     load();
     Font& font = s.font;
     const float U = UI_SCALE;
+#if defined(PLATFORM_PS2)
+    (void)U;
+#endif
 
     drawPanel(s);
 #if defined(PLATFORM_3DS)
@@ -723,7 +776,12 @@ void LceContainerScreen::renderContent(MenuState& s) {
     for (int k = 0; k < ngrids; ++k) {
         const LceGrid& g = grids[k];
         const float bevel = g.big ? 2.0f : 1.0f;
+#if defined(PLATFORM_PS2)
+        const float icon = g.cell >= 34.0f ? 32.0f : 17.0f;
+        (void)bevel;
+#else
         const float icon = g.cell >= 34.0f ? 32.0f : 16.0f;
+#endif
         for (int j = 0; j < g.cols * g.rows; ++j) {
             int i = g.first + j;
 #if defined(PLATFORM_3DS)
@@ -738,12 +796,23 @@ void LceContainerScreen::renderContent(MenuState& s) {
             }
 #endif
             float x, y; slotRect(i, &x, &y, 0);
-            if (!g.frameless)
+            if (!g.frameless) {
+#if defined(PLATFORM_PS2)
+                drawLegacySlotPs2(x, y, g.cell);
+#else
                 drawNinePatch(s, LA_SLOT, LA_SLOT_CORNER, x / U, y / U, g.cell / U, g.cell / U,
                               bevel / U, 0xFFFFFFFFu, &s.guiAtlas);
+#endif
+            }
+#if !defined(PLATFORM_PS2)
             if (i == hover && slotHighlights(i))
                 guiFill(x + bevel, y + bevel, g.cell - 2.0f * bevel, g.cell - 2.0f * bevel, 0xB4EBEBEBu);
+#endif
+#if defined(PLATFORM_PS2)
+            float ix = floorf(x + (g.cell - icon) / 2.0f + 0.5f), iy = floorf(y + (g.cell - icon) / 2.0f + 0.5f);
+#else
             float ix = floorf(x + (g.cell - icon) / 2.0f), iy = floorf(y + (g.cell - icon) / 2.0f);
+#endif
             if (!menu.slots[i].isNull()) drawGuiItem(font, menu.slots[i], ix, iy, icon);
             else                         drawEmptySlot(s, i, ix, iy);
         }
@@ -780,9 +849,14 @@ void LceContainerScreen::renderContent(MenuState& s) {
         if (!menu.carried.isNull()) drawGuiItem(font, menu.carried, floorf(ptrX - size / 2.0f), floorf(ptrY - size / 2.0f), size);
     } else
 #endif
+#if defined(PLATFORM_PS2)
+    if (!menu.carried.isNull())
+        drawGuiItem(font, menu.carried, floorf(ptrX - 8.5f), floorf(ptrY - 8.5f), 17.0f);
+#else
     if (!menu.carried.isNull())
         drawGuiItem(font, menu.carried, floorf(ctlX + 7.0f * LCE_K + 3.0f),
                     floorf(ctlY + 3.0f * LCE_K + 3.0f), 16.0f);
+#endif
 
 #if defined(PLATFORM_PC) || defined(REMOTE_POINTER)
     inputPcOwnCursor();
@@ -791,10 +865,21 @@ void LceContainerScreen::renderContent(MenuState& s) {
     if (!inputTouchActive())
 #endif
     {
-        const struct { float x, y, w, h; } p = { LA_POINTER };
-        textureBind(&s.guiAtlas);
-        spriteDraw(&s.guiAtlas, floorf(ptrX - p.w / 2.0f), floorf(ptrY - p.h / 2.0f), p.w, p.h,
-                   p.x, p.y, p.w, p.h, 0xFFFFFFFFu);
+#if defined(PLATFORM_PS2)
+        const Texture* cur = lceHeritageCursor();
+        const float sz = 20.0f * LCE_H_SX;
+        if (cur) {
+            textureBind(cur);
+            spriteDraw(cur, floorf(ptrX - sz * 0.5f), floorf(ptrY - sz * 0.5f), sz, sz,
+                       0.0f, 0.0f, (float)cur->realW, (float)cur->realH, 0xFFFFFFFFu);
+        } else
+#endif
+        {
+            const struct { float x, y, w, h; } p = { LA_POINTER };
+            textureBind(&s.guiAtlas);
+            spriteDraw(&s.guiAtlas, floorf(ptrX - p.w / 2.0f), floorf(ptrY - p.h / 2.0f), p.w, p.h,
+                       p.x, p.y, p.w, p.h, 0xFFFFFFFFu);
+        }
     }
 #if defined(PLATFORM_ANDROID)
     if (inputTouchActive() && !menu.carried.isNull()) {}

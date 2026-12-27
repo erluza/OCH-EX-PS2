@@ -262,12 +262,12 @@ void chunkLightQuarter(int q) {
 }
 
 void lightSkyTerm(bool flash, float out[3]) {
-    const float floorB = g_brightRamp[0], top = g_brightRamp[15];
+    const float floorB = g_brightRenderRamp[0], top = g_brightRenderRamp[15];
 
     float lvl = 15.0f - g_skyDarkenF;
     if (lvl < 0.0f) lvl = 0.0f;
     const int l0 = (int)lvl, l1 = l0 < 15 ? l0 + 1 : 15;
-    const float rampAt = g_brightRamp[l0] + (g_brightRamp[l1] - g_brightRamp[l0]) * (lvl - (float)l0);
+    const float rampAt = g_brightRenderRamp[l0] + (g_brightRenderRamp[l1] - g_brightRenderRamp[l0]) * (lvl - (float)l0);
 
     const float day = flash ? 1.0f : top > floorB ? (rampAt - floorB) / (top - floorB) : 1.0f;
 
@@ -280,11 +280,11 @@ void lightSkyTerm(bool flash, float out[3]) {
 }
 
 unsigned int lightKeyRGB(int key, float floorMin) {
-    if (key == LIGHT_KEY_LIT) return g_brightColor[15];
+    if (key == LIGHT_KEY_LIT) return g_brightRenderColor[15];
     float sky[3];
     lightSkyTerm(g_world.lightningBoltTime > 0, sky);
-    const float floorB = g_brightRamp[0];
-    const float s = g_brightRamp[key >> 4] - floorB, bl = g_brightRamp[key & 15] - floorB;
+    const float floorB = g_brightRenderRamp[0];
+    const float s = g_brightRenderRamp[key >> 4] - floorB, bl = g_brightRenderRamp[key & 15] - floorB;
     unsigned int c = 0xFF000000u;
     for (int i = 0; i < 3; i++) {
         float v = floorB + s * sky[i] + bl;
@@ -298,7 +298,7 @@ unsigned int lightKeyRGB(int key, float floorMin) {
 extern bool g_mobLightsLoaded;
 void chunkLightBegin(bool flash) {
     g_mobLightsLoaded = false;
-    const float floorB = g_brightRamp[0];
+    const float floorB = g_brightRenderRamp[0];
     float sky[3];
     lightSkyTerm(flash, sky);
     const unsigned int skyCol = 0xFF000000u | ((unsigned)(sky[2] * 255.0f + 0.5f) << 16) |

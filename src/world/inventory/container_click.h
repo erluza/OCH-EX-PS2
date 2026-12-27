@@ -1,6 +1,7 @@
 #ifndef MCPSP_WORLD_INVENTORY_CONTAINER_CLICK_H
 #define MCPSP_WORLD_INVENTORY_CONTAINER_CLICK_H
 
+#include "platform/platform.h"
 #include "world/item/item_instance.h"
 
 struct ContainerMenu {
@@ -63,6 +64,8 @@ bool chestQuickMoveStack(ContainerMenu& m, int slot);
 
 #if defined(PLATFORM_3DS)
 enum { CRE_PALETTE_START = 0, CRE_PALETTE_END = 24, CRE_USE_START = 24, CRE_USE_END = 33 };
+#elif defined(PLATFORM_PS2)
+enum { CRE_PALETTE_START = 0, CRE_PALETTE_END = 50, CRE_USE_START = 50, CRE_USE_END = 59 };
 #else
 enum { CRE_PALETTE_START = 0, CRE_PALETTE_END = 40, CRE_USE_START = 40, CRE_USE_END = 49 };
 #endif

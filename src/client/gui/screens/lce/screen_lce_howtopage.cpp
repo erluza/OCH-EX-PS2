@@ -80,7 +80,14 @@ void drawRuns(float x, float y, const LceTextLine& line, int icon, bool buttons)
         }
         if (c == 2 && icon < s_iconCount) {
             const ButtonIconRect r = buttonIconRect(s_icons[icon], false);
-            if (buttons) buttonIconDraw(s_icons[icon], x, floorf(y + (LCE_TEXT_H - r.h) * 0.5f));
+            if (buttons) {
+#if defined(PLATFORM_PS2)
+                const float k = LCE_LINE_H / r.h;
+                buttonIconDraw(s_icons[icon], x, floorf(y), false, k);
+#else
+                buttonIconDraw(s_icons[icon], x, floorf(y + (LCE_TEXT_H - r.h) * 0.5f));
+#endif
+            }
             icon++;
         } else if (c != 2 && i < line.n) col = colourFor(c);
         from = i + 1;
@@ -166,8 +173,8 @@ void HowToPageScreen::renderContent(LceState& s) {
 
 #if defined(PLATFORM_ANDROID)
     if (inputTouchActive()) {
-        const ButtonHint h[] = { menuFaceHint(false, "Back"), { BTN_ICON_L, BTN_LTRIGGER, "Previous Page" },
-                                 { BTN_ICON_R, BTN_RTRIGGER, "Next Page" } };
+        const ButtonHint h[] = { menuFaceHint(false, "Back"), { menuShoulderIcon(false), BTN_LTRIGGER, "Previous Page" },
+                                 { menuShoulderIcon(true), BTN_RTRIGGER, "Next Page" } };
         buttonHintsDraw(*s.menu, h, 3);
         return;
     }

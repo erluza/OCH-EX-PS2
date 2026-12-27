@@ -351,6 +351,13 @@ static void updateDayColors(float alpha) {
                                      | ((unsigned int)(vg * 255.0f) << 8)
                                      |  (unsigned int)(vr * 255.0f);
     }
+    if (g_legacyGamma) {
+        g_skyColorNow     = legacyGammaABGR(g_skyColorNow);
+        g_skyDomeColorNow = legacyGammaABGR(g_skyDomeColorNow);
+        g_cloudColorNow   = legacyGammaABGR(g_cloudColorNow);
+        g_voidColorNow    = legacyGammaABGR(g_voidColorNow);
+        g_clearColorNow   = legacyGammaABGR(g_clearColorNow);
+    }
 }
 
 static inline int skyMoonPhase() {

@@ -13,7 +13,7 @@ void playerModelRenderPaperDoll(float a, bool displayGui);
 
 void beginGuiModel(int x0, int y0, int w, int h);
 void endGuiModel(bool alphaTest);
-extern int g_animatedCharacter;
+extern int g_paperDoll;
 
 struct Texture;
 struct SkinBox;

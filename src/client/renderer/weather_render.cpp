@@ -95,7 +95,7 @@ void build(Built& b, World* w, int x0, int y0, int z0, float rainLevel) {
                 b.nRain += 6;
             } else {
                 float uo = columnRand(x, z, 0x9e3779b9U);
-                unsigned int c = lightGrey(lum * 0.75f + g_brightRamp[15] * 0.25f, ((1 - dd2) * 0.3f + 0.5f) * rainLevel);
+                unsigned int c = lightGrey(lum * 0.75f + g_brightRenderRamp[15] * 0.25f, ((1 - dd2) * 0.3f + 0.5f) * rainLevel);
                 RainVertex q0 = { uo, v0, c, ax, fy0, az }, q1 = { 1 + uo, v0, c, cx, fy0, cz };
                 RainVertex q2 = { 1 + uo, v1, c, cx, fy1, cz }, q3 = { uo, v1, c, ax, fy1, az };
                 b.nSnow += 6;
