@@ -1,364 +1,135 @@
-<div align="center">
+<p align="center">
+  <img src="data/images/gui/title_ps2.png" width="560" alt="OCH-EX PS2">
+</p>
 
-<img src=".github/assets/splash.gif" width="768" alt="Minecraft: Old-Gen Edition">
+# OCH-EX PS2
 
-**The Minecraft you grew up with, on the console you grew up with.**
+**OCH-EX** es un proyecto para **PlayStation 2** que toma la base de
+OldGenCraft y la sincroniza con el estándar visual y de experiencia de
+[**OptiCraft Heritage**](https://github.com/erluza/OptiCraftHeritage).
 
-[![Release](https://img.shields.io/github/v/release/Pencea-Flavius/OldGenCraft?label=release&color=5b8731)](https://github.com/Pencea-Flavius/OldGenCraft/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Pencea-Flavius/OldGenCraft/total?color=5b8731)](https://github.com/Pencea-Flavius/OldGenCraft/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/Pencea-Flavius/OldGenCraft/build.yml?branch=main)](https://github.com/Pencea-Flavius/OldGenCraft/actions/workflows/build.yml)
-[![License](https://img.shields.io/badge/engine-GPL--3.0-blue)](LICENSE)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/uQddmU7Vra)
+El objetivo de OCH-EX es claro: llevar la base OldGenCraft hacia OptiCraft
+Heritage en PS2, pantalla por pantalla, opción por opción y detalle por
+detalle, para que el juego se vea y se sienta como Heritage dentro de la
+consola de Sony.
 
-[**Download**](https://github.com/Pencea-Flavius/OldGenCraft/releases/latest) ·
-[Install](#install) ·
-[Minecraft's files](#minecrafts-files) ·
-[Controls](#controls) ·
-[Skins and textures](#skins-and-texture-packs) ·
-[Build](#building-from-source) ·
-[Credits](#credits)
+> Repositorio: <https://github.com/erluza/OCH-EX-PS2>
 
-</div>
+---
 
-The PSP never got Minecraft. Neither did the PlayStation 2 or the GameCube, and the Wii had to
-watch the Wii U get it instead. This is what it could have looked like: the menus, the crafting
-screen and the tutorial island of the old console editions, with the gameplay of **Java Edition
-1.5.2** underneath, squeezed until it fit in the 32 MB of the very first PSP.
+## Inspirado en OptiCraft Heritage
 
-And since a lot of us have an old phone in a drawer as well, it now runs on **Android**, from
-2.0 up to whatever came out this year.
+[**OptiCraft Heritage**](https://github.com/erluza/OptiCraftHeritage) es la
+referencia absoluta de este proyecto y el motivo por el que OCH-EX existe.
 
-<table align="center">
-<tr>
-<td align="center" width="33%"><img src=".github/assets/wither.png" alt="The Wither with its shield"><br>The Wither</td>
-<td align="center" width="33%"><img src=".github/assets/fireworks.png" alt="Fireworks and a beacon at night"><br>Fireworks and beacons</td>
-<td align="center" width="33%"><img src=".github/assets/redstone.png" alt="Hoppers, comparators and redstone lamps"><br>Hoppers and comparators</td>
-</tr>
-<tr>
-<td align="center" width="33%"><img src=".github/assets/armor.png" alt="Mobs wearing armor"><br>Mobs in armor</td>
-<td align="center" width="33%"><img src=".github/assets/witch.png" alt="A witch drinking a potion"><br>Witches</td>
-<td align="center" width="33%"><img src=".github/assets/minecarts.png" alt="Minecarts with TNT, hoppers and chests"><br>TNT and hopper minecarts</td>
-</tr>
-</table>
+OptiCraft Heritage logró algo enorme: demostrar que Minecraft clásico puede
+vivir en PlayStation 2 con una **interfaz Legacy Console** cuidada al detalle,
+un rendimiento pensado para el hardware real de la consola, controles nativos
+de PlayStation, opciones profundas de mundo y presentación, panorama propio,
+tipografía y botones coherentes, y una dirección de arte que respeta la
+identidad de la consola. Su trabajo en **UI, escalado, iconografía de botones,
+panorama, opciones de host, Gamma/Legacy Look, Paper Doll y experiencia de
+menús** es la guía que OCH-EX sigue día a día.
 
-<div align="center"><sub>All of these were taken in the PSP version. The 3DS has <a href="#on-the-nintendo-3ds">its own</a>.</sub></div>
+Todo el mérito de abrir ese camino, definir ese estándar y marcar la meta
+visual y funcional es de **OptiCraft Heritage** y de su creador,
+[**erluza**](https://github.com/erluza). OCH-EX se apoya en ese trabajo como
+inspiración y referencia constante: cada pantalla, métrica y detalle de
+interfaz de este port se contrasta contra Heritage para intentar alcanzar un
+resultado lo más **1:1 posible**.
 
-## Platforms
+- **Proyecto de referencia:** <https://github.com/erluza/OptiCraftHeritage>
+- **Objetivo visual:** interfaz, menús, HUD e inventario al estilo OptiCraft Heritage.
+- **Objetivo técnico:** llevar la base OldGenCraft a ese mismo estándar en PlayStation 2.
 
-| Platform | Status | Runs on |
-|---|---|---|
-| **PSP** | ✅ Stable | Every model, including the 32 MB PSP-1000, and PPSSPP |
-| **PlayStation 2** | ✅ Playable | USB, MX4SIO, MMCE or hard drive, and PCSX2 |
-| **Android** | ✅ Playable | Android 2.0 and newer, ARM and x86, by touch or with a gamepad |
-| **PC (Linux)** | ✅ Playable | Any machine with OpenGL 2.1 |
-| **Wii** | 🚧 Work in progress | Only tested in Dolphin so far |
-| **GameCube** | 🚧 Work in progress | Only tested in Dolphin so far |
-| **Nintendo 3DS** | 🚧 Work in progress | Made for the first 3DS and 2DS, not just the New ones. Played on a real old 3DS |
+---
 
-> [!WARNING]
-> **The Wii, GameCube and 3DS builds are still a work in progress.** The 3DS one has been played on a
-> real old 3DS; nobody has confirmed the other two on a console yet. Expect bugs, and if you try one,
-> [tell us how it went](https://github.com/Pencea-Flavius/OldGenCraft/issues).
+## Sincronización: OldGenCraft → OptiCraft Heritage
 
-## What you can do in it
+OCH-EX no busca inventar una interfaz nueva: busca **sincronizar la base
+OldGenCraft con OptiCraft Heritage** en PS2.
 
-Dig in on the first night. Find a village and get cheated by a librarian. Tame a wolf, lose it in
-a ravine, get another one. Go down to the Nether for blaze rods, come back without your armor,
-find the stronghold and take on the Ender Dragon. Then build the Wither, in a place you do not
-care about.
+La idea es que OldGenCraft aporte su base de juego y su estructura, mientras
+OCH-EX adapta progresivamente la presentación y el comportamiento a Heritage:
 
-- **Worlds** of 864×864 blocks with biomes, caves, ravines, villages, strongholds, mineshafts
-  and temples. Superflat, the **Nether** and the **End** are there too.
-- **Survival and Creative**, with hunger, experience, enchanting, brewing, anvils, trading,
-  four difficulties and game rules.
-- **Redstone** up to 1.5: comparators, hoppers, droppers, daylight sensors, weighted plates and
-  every minecart.
-- **Beacons, fireworks, written books, maps, weather** and a jukebox with all its discs.
-- The **console interface**: crafting by category, the tutorial world, 60 achievements, skin
-  packs and texture packs.
+- Menús principales y de pausa con métricas, botones y tipografía Heritage.
+- Pantallas de inventario, creativo y contenedores con paneles, rejillas,
+  cursores e iconos heredados de Heritage.
+- Hints de control con iconos de botones de Heritage, diferenciando
+  correctamente **L1/R1** de **L2/R2**.
+- HUD con barra rápida, hints y superposiciones de FPS/coordenadas al estilo
+  Heritage.
+- Opciones de PS2 alineadas con Heritage: Gamma/Legacy Look, escaneo
+  progresivo, panorama de Heritage, Paper Doll y Host Options.
+- Ajustes de rendimiento y experiencia orientados a la consola.
 
-There is no multiplayer. You will have to show your house to people the old way, by handing
-them the console.
+El proyecto **OCH-EX** es el puente para que esa sincronización ocurra de forma
+ordenada en PlayStation 2, manteniendo siempre a OptiCraft Heritage como norte.
 
-## On Android
+---
 
-One APK for every phone, whether it is from 2010 or from last week.
+## Estado actual
 
-- **The old Pocket Edition arrows**, the way they were before the joystick. If you would rather
-  aim with a crosshair, turn on Split Controls.
-- **Move any button** where your thumb wants it, make it bigger or fade it out.
-- **Made for fingers:** drag items between slots, flick through lists, tap a line on a sign or a
-  page in a book and write there.
-- **Plug in a gamepad** and the touch buttons disappear. Touch the screen and they come back. The
-  buttons and touchpads of the **Xperia Play** are supported, but nobody has tried them on a real
-  one yet.
-- **Your worlds are yours.** They sit in `games/com.mcoldgen` on the phone's storage, next to your
-  skin and texture packs, and stay there if you uninstall the game.
-- No ads, no account, and it never asks for the internet.
+- **Plataforma principal:** PlayStation 2 (PS2SDK / EE / GS / VU1).
+- **Widescreen** activado por defecto, con escalado de UI a pantalla completa y
+  modo 4:3 uniforme.
+- **Escaneo progresivo** activado por defecto.
+- **Gamma (Legacy Look)**: opción `Gamma` activada por defecto con la curva de
+  OptiCraft Heritage (`pow(c, 1/1.7)`) aplicada a iluminación, cielo, niebla y
+  entidades.
+- **Límite de FPS:** con `60 FPS` desactivado, el juego se limita a **35 FPS**;
+  al activarlo se desbloquea el límite de presentación.
+- **Interfaz Heritage 1:1:** menú principal, pausa, inventario, inventario
+  creativo, HUD, hints y botones.
+- **Logotipo OCH-EX** por defecto, con opción `Original Logo` para alternar al
+  logotipo clásico de PlayStation 2.
+- **Etiqueta de versión:** `OCH-EX PS2 0.1`.
+- **Panorama de OptiCraft Heritage** importado con blur, scroll lento, variante
+  nocturna y degradado sutil.
+- **Host Options:** `Show FPS`, `Show Coordinates`, `Set Day`,
+  `Game Mode: Creative/Survival`, `Keep Inventory`, `Kill Entities`,
+  `Fire Spreads`, `TNT Explodes` y `Done`, con FPS/coordenadas sincronizados
+  con los ajustes globales.
+- **Paper Doll** importado de Heritage, desactivado por defecto.
+- **Overlay de FPS/coordenadas** con cajas semitransparentes y formato Heritage.
 
-## On the Nintendo 3DS
+---
 
-Built for the first 3DS and the 2DS, and laid out for two screens the way Minecraft's own New 3DS
-edition was.
+## Compilación (PS2)
 
-<div align="center"><img src=".github/assets/3ds.png" alt="Playing, crafting and writing a sign on the 3DS's two screens"></div>
+Requisitos:
 
-- **Nothing in the way of the world.** It has the whole top screen. The hotbar, your coordinates, a
-  map that fills in as you walk and the buttons for the inventory, crafting and pause are below.
-- **Look around with the stylus** by drawing it over the map, or with a second stick: a New 3DS's C-stick or a Circle Pad Pro (experimental: turn it on in Settings > Control).
-- **Big slots.** Chests, furnaces, crafting, trading and the Creative inventory fill the bottom
-  screen, and the recipe or the item you picked is shown on the top one.
-- **Signs and books** stay on the top screen while you write them with the console's own keyboard.
-- **The console menus are still here**, and all of them work with the stylus: tap, or draw a list
-  up and down.
-- **View Distance goes up to Very Far**, 8×8 chunks. Nobody knows yet how fast that is on a real one.
+- [PS2SDK](https://github.com/ps2dev/ps2dev) con toolchain de Emotion Engine.
+- `dvp-as` para los microprogramas VU1 incluidos en `src/render/ps2/`.
 
-## Install
+Compilación:
 
-Take the file for your platform from the
-[**latest release**](https://github.com/Pencea-Flavius/OldGenCraft/releases/latest).
-Every zip has a `README.txt` with the same steps.
-
-| Platform | What to do |
-|---|---|
-| **PSP** | Copy the `PSP` folder onto the memory stick, then start the game from the Game menu. Needs a custom firmware. |
-| **PPSSPP** | Open `EBOOT.PBP`. |
-| **PlayStation 2** | Copy `MCOLDGEN` onto the drive, then start `mcps2.elf` from a launcher such as wLaunchELF. |
-| **PCSX2** | Turn on *Enable Host Filesystem*, then start `mcps2.elf`. |
-| **Android** | Open the `.apk` on the phone and allow the installation. Say yes when it asks for storage, that is where your worlds go. |
-| **PC (Linux)** | Install SDL2, libmpg123 and libpng, then run `play.sh`. |
-| **Wii** 🚧 | Copy the `apps` folder onto the SD card, then start the game from the Homebrew Channel. |
-| **Nintendo 3DS** 🚧 | Install the `.cia` with FBI and start the game from the HOME menu. Or copy the `3ds` folder from the zip onto the SD card and use the Homebrew Launcher. For sound, dump the DSP firmware once from Luma3DS's Rosalina menu. |
-| **GameCube** 🚧 | Start the `.iso` from Dolphin, Swiss or a drive replacement. |
-
-> [!IMPORTANT]
-> **Worlds from v1.x and from Pocket Edition do not open in v2.** The world format is new. The
-> PSP version installs in its own folder, `MCOLDGEN`, so your old game and its worlds stay where
-> they are.
-
-Keep the game and its `data` folder together. Worlds are saved in a `saves` folder next to the
-game. On Android that folder is in `games/com.mcoldgen`, and on the GameCube they go to an SD
-card, or to the memory card in slot A. **Back them up before you update.**
-
-## Minecraft's files
-
-**You need your own copy of Minecraft: Java Edition.** Most of the textures and nearly all the sounds
-and music belong to Mojang, so this repository does not have them. A small program gets them for
-you, straight from Mojang's own servers, and turns them into what the game reads. It never asks for an
-account or a password; it only checks that Minecraft is installed on your computer.
-
-> [!NOTE]
-> The **v2.0.0** downloads were made before this and already work as they are. You need these steps if
-> you build the game yourself, and for the versions that come after v2.0.0.
-
-1. Install **Minecraft: Java Edition** from its launcher and start it once. Any version will do, and
-   Prism Launcher works too.
-2. Unpack the game (or this repository: **Code > Download ZIP**).
-3. Open the program:
-   - **Windows:** `get_minecraft_files.exe`, on the download page of every version after v2.0.0. Put it
-     in the game's folder and double-click it; there is nothing else to install. Windows may warn that
-     it does not know the program: **More info > Run anyway**.
-   - **Linux:** install `python3`, `tkinter` and `ffmpeg` from your distribution, then run
-     `python3 get_minecraft_files.pyw` (in this repository it is in `tools/`; that one works on Windows
-     too, with [Python](https://www.python.org/downloads/) and [ffmpeg](https://ffmpeg.org/download.html)).
-4. It finds Minecraft and the `data` folder by itself; if it does not, choose them with **Browse...**.
-   Choose what you play on, then press **Get textures, sounds and music**. It downloads about 105 MB and
-   takes a minute or more. The Wii and the GameCube have sound formats of their own, so a `data` folder
-   made for them is only for them.
-5. Copy the whole `data` folder to where your game is:
-
-| Platform | Where `data` goes |
-|---|---|
-| **PSP** | `PSP/GAME/MCOLDGEN/` on the memory stick, next to `EBOOT.PBP` |
-| **PlayStation 2** | `MCOLDGEN/`, next to `mcps2.elf` |
-| **Android** | `games/com.mcoldgen/` on the phone's storage |
-| **PC (Linux)** | Next to the game |
-| **Nintendo 3DS** | `3ds/mcoldgen/` on the SD card, for the `.cia` as well |
-| **Wii** 🚧 | `apps/mcwii/` on the SD card, next to `boot.dol` |
-| **GameCube** 🚧 | Nowhere: the program makes `Minecraft-Old-Gen-Edition.iso`, which has everything in it |
-
-If you build the GameCube version yourself, choose GameCube in the program and then run
-`python3 tools/mkdisc_gc.py`: the disc is `build/gc/mcgc.iso`.
-
-Without these files the game opens on a screen that says they are missing. If you already have a `data`
-folder there, your `saves` are next to it and are not touched.
-
-Some things exist only in the old console editions, such as the menus and the tutorial world, and still
-come with the game.
-
-## Controls
-
-Every layout is drawn in the game, under **Settings > Controls**.
-
-| Platform | Controllers |
-|---|---|
-| **PSP** | Three layouts for the built-in buttons, one for a DualShock 3 and one for the PS Vita |
-| **PlayStation 2** | DualShock 2, three layouts |
-| **Android** | Touch, a gamepad, or the Xperia Play's own buttons |
-| **PC** | Keyboard and mouse as in Java Edition, or a gamepad |
-| **Wii** | Wii Remote + Nunchuk (point to look around, click in menus and type), Classic Controller, or GameCube pad |
-| **Nintendo 3DS** | Buttons, with the stylus (or a C-stick or Circle Pad Pro) as the camera; four layouts |
-| **GameCube** | GameCube pad (hold **Z** and press **Start** for Select) |
-
-<details>
-<summary><b>Using a DualShock 3 or Sixaxis on the PSP Go</b></summary>
-
-<br>
-
-Pair the controller with the console and install
-[**VanillaDS3Remapper**](https://github.com/rereprep/VanillaDS3Remapper) by Total_Noob: put
-`DS3Remapper.prx` in `seplugins/` and add this line to `ms0:/seplugins/game.txt`:
-
-```
-ms0:/seplugins/DS3Remapper.prx 1
+```sh
+export PATH=$HOME/ps2dev/ee/bin:$HOME/ps2dev/bin:$HOME/ps2dev/dvp/bin:$PATH
+make -f Makefile.ps2 -j4
 ```
 
-Then pick **Layout 4**. Without the plugin the PSP never tells a game about L2, R2, L3, R3 or
-the right stick. The layout stays greyed out until a controller shows up.
+El ELF resultante se genera en:
 
-</details>
-
-## Skins and texture packs
-
-No packs come with the game. The eight default console skins are built in, and you can add
-your own packs. On Android the two folders below are `games/com.mcoldgen/skinpacks` and
-`games/com.mcoldgen/texturepacks`.
-
-<details>
-<summary><b>Skin packs</b></summary>
-
-<br>
-
-The game reads the `.pck` skin packs of the console editions. Put them in `data/skinpacks/`,
-one file per pack, and pick a skin under **Change Skin**.
-
-**Supported:** little- and big-endian packs, 64x32 and 64x64 skins, classic and slim
-(Alex) arms, capes, extra boxes and the animation flags.
-
-**Not supported:** HD skins, Java and Bedrock packs, and the additions made by fan forks.
-
-[PCK Studio](https://pckstudio.xyz/) can open, edit and make packs. For a single skin without a
-pack, replace `data/images/skins/skin.png` with your own 64x32 or 64x64 PNG.
-
-</details>
-
-<details>
-<summary><b>Texture packs</b></summary>
-
-<br>
-
-A texture pack is a folder in `data/texturepacks/` with a `pack.txt` and the pictures it
-changes. Everything else comes from the game.
-
-```
-data/texturepacks/My Pack/
-├── pack.txt          name=My Pack
-│                     desc=My first texture pack
-├── icon.png          32x32, optional
-└── images/           same names and folders as data/images/
+```text
+build/ps2/mcps2.elf
 ```
 
-Keep the size of every picture and save it as a PNG without interlacing. You choose the pack
-when you create a world, or later in its World Settings.
+Los datos del juego (`data/`) deben acompañar al ELF en la estructura de
+carpetas esperada por el runtime de PS2.
 
-</details>
+---
 
-## Building from source
+## Créditos y agradecimientos
 
-The `data` folder here is not complete: [get Minecraft's files](#minecrafts-files) first, or the game
-you build will ask for them.
+- **Inspiración, referencia y estándar del proyecto:**
+  [OptiCraft Heritage](https://github.com/erluza/OptiCraftHeritage), creado por
+  **erluza**. Gracias por demostrar lo que PlayStation 2 puede hacer con
+  Minecraft clásico y por marcar el camino que OCH-EX sigue.
+- **Base original:** OldGenCraft, creado por **Pencea-Flavius**.
+- **Proyecto OCH-EX PS2:** adaptación y sincronización hacia OptiCraft Heritage
+  para PlayStation 2.
 
-| Platform | Toolchain | Command | Result |
-|---|---|---|---|
-| PSP | [PSPDEV](https://github.com/pspdev/pspdev) | `make` | `EBOOT.PBP` |
-| PlayStation 2 | [PS2DEV](https://github.com/ps2dev/ps2dev) | `make -f Makefile.ps2` | `build/ps2/mcps2.elf` |
-| Android | [SDK](https://developer.android.com/studio) 35, NDK r10e, r16b and r27c, JDK 17 | `make -f Makefile.android` | `build/android/mcoldgen.apk` |
-| PC (Linux) | g++, SDL2, libmpg123, libpng | `make -f Makefile.pc` | `build/pc/mcpsp` |
-| Wii 🚧 | [devkitPPC](https://devkitpro.org/) | `make -f Makefile.wii` | `build/wii/mcwii.dol` |
-| GameCube 🚧 | [devkitPPC](https://devkitpro.org/) | `make -f Makefile.gc` | `build/gc/mcgc.dol` |
-| Nintendo 3DS 🚧 | [devkitARM](https://devkitpro.org/), 3ds-libpng | `make -f Makefile.3ds` | `build/3ds/mcoldgen.3dsx` |
-
-`packaging/package.sh VERSION psp` then makes the same file as on the releases page, in `dist/`.
-
-Android really does need three NDKs: the oldest phones, the 32-bit ones and the 64-bit ones each
-stopped being supported at a different time. The Makefile looks for them in `~/Android/Sdk/ndk`.
-The first build also makes a signing key, `~/Android/mcoldgen.keystore`. Keep it, or your next
-build will not install over this one.
-
-<details>
-<summary><b>How a whole world fits in 32 MB</b></summary>
-
-<br>
-
-- **Blocks** are stored in 16×16×16 sections, as in the console editions. A section of one
-  block, such as air or stone, costs nothing. Others use 4 bits per block and a palette of 16,
-  or a full byte when they need more.
-- **Block data** takes 4 bits per block, and only in the columns that have any.
-- **Light** is kept in 16×16 planes. Planes with a single value, which are most of them, take
-  one index entry.
-
-Only the chunks around you are in memory. The rest are on the memory stick, compressed, and
-are read as you walk. A PSP-1000 keeps an 8×8 chunk window and offers the Tiny and Short view
-distances. Every other PSP keeps 16×16 and goes up to Far.
-
-The game itself is the same code everywhere. Each platform has its own small backend under
-`src/platform/` and `src/render/`.
-
-</details>
-
-## Reporting a bug
-
-[Open an issue](https://github.com/Pencea-Flavius/OldGenCraft/issues/new/choose) and say
-what happened and on which console or phone. For questions and help there is the
-[Discord](https://discord.gg/uQddmU7Vra).
-
-## Credits
-
-- [**Oreo**](https://github.com/Oreo80): help with the porting.
-- [**CODINGBOTSTUDIO**](https://github.com/CODINGBOTSTUDIO): the code the 3D clouds are based
-  on, and several leaks and shutdown bugs found, the redstone meshes kept after leaving a world
-  among them.
-- [**CYEVV**](https://github.com/CYEVV): the touch buttons on Android, the shape of the on-screen
-  keyboard on PS2, Wii and GameCube, and the fix for in-game buttons that did not render with the
-  4444 texture format.
-- [**SzyZET777**](https://github.com/SzyZET777): two mesher optimisations and a cleaner queue
-  for player edits, which also uncovered a bug.
-- [**Stann**](https://github.com/ThatStann): the button icons, the controller drawings and the
-  delete-world button.
-- **Total_Noob**: [DS3Remapper](https://github.com/rereprep/VanillaDS3Remapper), which makes the
-  extra DualShock buttons work on the PSP.
-- [**MCPE-0.8.1**](https://github.com/oldminecraftcommunity/MCPE-0.8.1): the 0.8.1
-  decompilation, used as a reference.
-- [**DaedalusX64**](https://github.com/DaedalusX64/daedalus): `src/util/fast_memcpy.cpp` is its
-  `memcpy_vfpu` (© 2009 Raphael, modified by Corn, GPL-2.0-or-later). Its renderer also taught
-  this one how to build matrices and flush the cache.
-- [**Alternate Current**](https://github.com/SpaceWalkerRS/alternate-current) by Space Walker:
-  the redstone dust algorithm.
-- [**minimp3**](https://github.com/lieff/minimp3) and [**libpng**](http://www.libpng.org): music
-  and pictures on Android, and the music on the 3DS.
-- Everyone on the [Discord](https://discord.gg/uQddmU7Vra) who tried a broken build and told us
-  exactly how it broke.
-
-## License
-
-The engine code written for this port (world storage, renderers, meshers and platform
-backends) is released under the **GNU General Public License v3.0**, see [LICENSE](LICENSE). If
-you distribute a modified version, you have to publish its source under the same license. This
-covers every version of the project. Copies received earlier under the MIT license keep those
-terms.
-
-Code taken from other projects is listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-
-**The GPL does not cover** the gameplay and world logic, which are based on Minecraft: Pocket
-Edition and the Legacy Console Edition, or the game assets in `data/`. Those belong to Mojang AB
-and Microsoft Corporation. The ones Java Edition has are not in this repository, see
-[Minecraft's files](#minecrafts-files); the rest are included only to make this educational port run.
-
-## Disclaimer
-
-This is a non-commercial fan project. It is **not affiliated with or endorsed by** Mojang AB,
-Microsoft, Sony or Nintendo, and all trademarks belong to their owners. If you hold rights to
-something here and want it removed, open an issue.
-
-It comes with **no warranty of any kind**. Running homebrew on your console is your own choice
-and your own risk.
+Minecraft es propiedad de Mojang / Microsoft. Este es un proyecto educativo y
+sin fines comerciales, no afiliado ni respaldado por Mojang o Microsoft.
+Consultá `LICENSE` y `THIRD_PARTY_LICENSES.md` para más detalles.
