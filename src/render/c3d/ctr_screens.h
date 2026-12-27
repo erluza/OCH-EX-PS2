@@ -19,6 +19,7 @@ struct MenuState;
 void ctrMenuBottom(MenuState& s);
 void ctrGameBottom(MenuState& s);
 void ctrGameLook(float* x, float* y);
+bool ctrGameWalk(unsigned char* x, unsigned char* y);
 bool ctrPlaying();
 bool ctrMenuJump();
 int  ctrDragRows(float* x, float* y);

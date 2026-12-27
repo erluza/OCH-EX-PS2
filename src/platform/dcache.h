@@ -24,6 +24,10 @@ static inline void dcacheFlush(const void* p, size_t bytes) { renderPs2PixelsWri
 
 void renderGxPixelsWritten(const void* p, size_t bytes);
 static inline void dcacheFlush(const void* p, size_t bytes) { renderGxPixelsWritten(p, bytes); }
+#elif defined(PLATFORM_XBOX)
+
+void renderNvPixelsWritten(const void* p, size_t bytes);
+static inline void dcacheFlush(const void* p, size_t bytes) { renderNvPixelsWritten(p, bytes); }
 #elif defined(PLATFORM_3DS)
 
 void renderC3dPixelsWritten(const void* p, size_t bytes);

@@ -12,7 +12,7 @@ extern bool    g_haveTerrain;
 
 #include "client/renderer/liquid_frames.h"
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
 void renderGxTexelsWritten(const void* px, int x, int y, int w, int h);
 #endif
@@ -98,7 +98,7 @@ void blitFrame(const Flipbook& b, int frame) {
                                        crispBlend(leTexel(p[upStride + 1]), leTexel(p[upStride]))));
             }
     }
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     for (int l = 0; l <= 2; l++)
         renderGxTexelsWritten(l ? g_terrain.mip[l - 1] : g_terrain.data, x0 >> l, y0 >> l, b.size >> l, b.size >> l);
 #endif
@@ -139,7 +139,7 @@ void liquidsReloadPack() {
         char path[320];
         snprintf(path, sizeof path, "%s/images/anim/%s.png", dir, kNames[i]);
         Texture t = {};
-        if (!textureLoad(path, &t)) continue;
+        if (!textureLoad16Optional(path, &t, TEX_FMT_8888)) continue;
         const int frames = t.realW == b.size ? t.realH / b.size : 0;
         if (frames <= 0) { textureFree(&t); continue; }
         b.pack = t;
@@ -246,7 +246,7 @@ void animateWaterTexture() {
             texPixels[((1 + f) * 16 + y) * texW + (15 * 16 + x)] = leTexel(fireCol);
         }
     }
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     renderGxTexelsWritten(texPixels, 15 * 16, 16, 16, 32);
     return;
 #endif

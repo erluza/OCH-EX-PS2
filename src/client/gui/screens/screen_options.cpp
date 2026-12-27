@@ -54,6 +54,8 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
 #if defined(PLATFORM_ANDROID)
         { "Interface", "HUD Size",  {"1", "2", "3", 0}, 3, 1 },
+#elif defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
+        { "Interface", "HUD Size",  {"1", "2", "3", 0}, 3, 2 },
 #else
         { "Interface", "HUD Size",  {"1", "2", "3", 0}, 3, 0 },
 #endif
@@ -75,6 +77,8 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 #if defined(PLATFORM_ANDROID)
         { 0,           "Pocket HUD",            {"Off", "On", 0, 0}, 2, 0 },
         { 0,           "GUI Size",              {0, 0, 0, 0}, 11, 0, true, 0, 10 },
+#elif defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
+        { 0,           "GUI Size",              {"Normal", "Large", 0, 0}, 2, 1 },
 #endif
     },
     {
@@ -102,8 +106,13 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,       "Vibrate", {"Off", "On", 0, 0}, 2, 1 },
         { 0,       "Sword Block", {"Hold", "Toggle", 0, 0}, 2, 1 },
 #else
+#if defined(SCHEME_STICK)
+        { 0,       "Control Scheme", {"Layout 1", "Layout 2", "Layout 3", "Layout 4", "Layout 5"}, 5, 0,
+          false, 0, 0, true },
+#else
         { 0,       "Control Scheme", {"Layout 1", "Layout 2", "Layout 3", 0, 0}, 3, 0,
           false, 0, 0, true },
+#endif
 #endif
 #else
         { 0,       "Control Scheme", {"Layout 1", "Layout 2", "Layout 3", "Layout 4", "Layout 5"}, 5, 0,
@@ -122,6 +131,8 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { "Graphics", "View Distance",   {"Tiny", "Short", "Normal"}, 3, 1 },
 #elif defined(PLATFORM_3DS)
         { "Graphics", "View Distance",   {"Tiny", "Short", "Normal", "Far", "Very Far"}, 5, 1 },
+#elif defined(PLATFORM_XBOX)
+        { "Graphics", "View Distance",   {"Tiny", "Short", "Normal", "Far", "Very Far"}, 5, 2 },
 #elif defined(PLATFORM_WII)
         { "Graphics", "View Distance",   {"Tiny", "Short", "Normal", "Far"}, 4, 2 },
 #elif !defined(PLATFORM_PS2)
@@ -169,7 +180,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,              "Widescreen",  {"Off", "On", 0, 0}, 2, 0 },
 #endif
 #endif
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
         { 0,              "Deflicker",   {"Off", "On", 0, 0}, 2, 0 },
         { 0,              "Fit HUD to TV", {"Off", "On", 0, 0}, 2, 0 },
 #endif
@@ -196,8 +207,8 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
 #if defined(PLATFORM_PS2)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 5, 15, 9 };
-#elif defined(PLATFORM_WII)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 5, 15, 9 };
+#elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
+static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 5, 15, 9 };
 #elif defined(PLATFORM_ANDROID)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 11, 12, 9 };
 #elif defined(PLATFORM_3DS)
@@ -248,7 +259,7 @@ extern World g_world;
 #if defined(PLATFORM_PS2)
 void renderPs2SetWidescreen(bool wide);
 void renderPs2SetProgressive(bool prog);
-#elif defined(PLATFORM_WII)
+#elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
 void renderGxSetWidescreen(bool wide);
 bool renderGxTvIsWide();
 void renderGxSetDeflicker(bool on);
@@ -283,6 +294,11 @@ static const int   kSquareChunks[5] = { 3, 4, 6, 8, 12 };
 static const float kRenderDist[3] = { 12.0f, 16.0f, 24.0f };
 static const int   kSquareChunks[3] = { 2, 3, 4 };
 #define RENDER_DIST_RUNGS 3
+#elif defined(PLATFORM_XBOX)
+
+static const float kRenderDist[5] = { 16.0f, 24.0f, 40.0f, 56.0f, 88.0f };
+static const int   kSquareChunks[5] = { 3, 4, 6, 8, 12 };
+#define RENDER_DIST_RUNGS 5
 #elif defined(PLATFORM_WII)
 
 static const float kRenderDist[4] = { 16.0f, 24.0f, 40.0f, 56.0f };
@@ -400,6 +416,10 @@ static void optionsApply() {
     g_showFps     = g_optionValueIdx[CAT_GAME][ROW_SHOWFPS];
     g_showCoords  = g_optionValueIdx[CAT_GAME][ROW_SHOWCOORDS];
     g_hudStyle    = g_optionValueIdx[CAT_GAME][ROW_HUDSTYLE];
+#if defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
+    extern bool g_guiLarge;
+    g_guiLarge = g_optionValueIdx[CAT_GAME][15] != 0;
+#endif
 #if defined(PLATFORM_ANDROID)
     extern int g_pocketHud;
     g_pocketHud = g_optionValueIdx[CAT_GAME][15];
@@ -439,7 +459,7 @@ static void optionsApply() {
     renderPs2SetWidescreen(g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] != 0);
     renderPs2SetProgressive(g_optionValueIdx[CAT_GRAPHICS][ROW_PROGRESSIVE] != 0);
     g_originalLogo = g_optionValueIdx[CAT_GRAPHICS][14];
-#elif defined(PLATFORM_WII)
+#elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     renderGxSetWidescreen(g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] != 0);
     renderGxSetDeflicker(g_optionValueIdx[CAT_GRAPHICS][ROW_DEFLICKER] != 0);
     renderGxSetMargins(g_optionValueIdx[CAT_GRAPHICS][ROW_FITHUD] != 0);
@@ -456,6 +476,10 @@ static void optionsApply() {
         int pos = g_optionValueIdx[CAT_CONTROLS][ROW_SCHEME];
         if (pos < 0 || pos >= n) pos = 0;
         g_controlScheme = listed[pos];
+#if defined(SCHEME_STICK)
+        extern int g_wiiRemoteMap;
+        g_wiiRemoteMap = g_controlScheme >= SCHEME_STICK ? g_controlScheme - SCHEME_STICK + 1 : 0;
+#endif
     }
 
     g_analogDeadzone = g_optionValueIdx[CAT_CONTROLS][ROW_DEADZONE] * 0.05f;
@@ -538,7 +562,7 @@ static void optionsSetDefaults() {
 #if defined(PLATFORM_TV) && !defined(PLATFORM_GC)
     g_optionValueIdx[CAT_GRAPHICS][ROW_LEAVES] = 2;
 #endif
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] = renderGxTvIsWide();
     g_optionValueIdx[CAT_GRAPHICS][ROW_FPSCAP30] = 1;
 #if defined(PLATFORM_GC)

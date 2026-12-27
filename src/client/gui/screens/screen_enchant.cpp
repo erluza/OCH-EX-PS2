@@ -38,10 +38,17 @@ static const float K = LCE_K;
 #if defined(PLATFORM_3DS)
 static const float BTN_X = 190.0f, BTN_Y0 = 49.0f, BTN_W = 111.0f, BTN_H = 25.0f, BTN_STEP = 25.0f;
 #else
-static const float BTN_X = 89.0f, BTN_Y0 = 30.0f, BTN_W = 118.0f, BTN_H = 25.0f, BTN_STEP = 25.0f;
+UI_DIM(BTN_X, UI_BIG ? 61.0f : 89.0f);
+UI_DIM(BTN_Y0, UI_BIG ? 15.0f : 30.0f);
+UI_DIM(BTN_W, UI_BIG ? 107.0f : 118.0f);
+UI_DIM(BTN_H, UI_BIG ? 19.0f : 25.0f);
+UI_DIM(BTN_STEP, BTN_H);
 #endif
 
-static const float REC_X = BTN_X - 1.0f, REC_Y = BTN_Y0 - 1.0f, REC_W = BTN_W + 2.0f, REC_H = 3 * BTN_STEP + 2.0f;
+UI_DIM(REC_X, BTN_X - 1.0f);
+UI_DIM(REC_Y, BTN_Y0 - 1.0f);
+UI_DIM(REC_W, BTN_W + 2.0f);
+UI_DIM(REC_H, 3 * BTN_STEP + 2.0f);
 static const LceGrid kGrids[] = {
 
 #if defined(PLATFORM_3DS)
@@ -57,11 +64,22 @@ static const LceGrid kGrids[] = {
     { BUTTON_SLOT0 + 1, 1, 1,  BTN_X, BTN_Y0 + BTN_STEP,     BTN_H, false, true },
     { BUTTON_SLOT0 + 2, 1, 1,  BTN_X, BTN_Y0 + 2 * BTN_STEP, BTN_H, false, true },
 };
+LARGE_GRIDS(kGridsLarge,
+    { ENCH_SLOT, 1, 1, 18.0f, 44.0f, 27.0f, true },
+    { ENCH_SLOT_START, 9, 3, 7.0f, 83.0f, 18.0f, false },
+    { ENCH_USE_START, 9, 1, 7.0f, 141.0f, 18.0f, false },
+    { BUTTON_SLOT0, 1, 1, 61.0f, 15.0f, 19.0f, false, true },
+    { BUTTON_SLOT0 + 1, 1, 1, 61.0f, 34.0f, 19.0f, false, true },
+    { BUTTON_SLOT0 + 2, 1, 1, 61.0f, 53.0f, 19.0f, false, true });
 
 #if defined(PLATFORM_3DS)
 static const float BOOK_X = 14.0f, BOOK_Y = 48.0f, BOOK_W = 100.0f, BOOK_H = 78.0f, BOOK_SCALE = 84.0f;
 #else
-static const float BOOK_X = 16.0f, BOOK_Y = 28.0f, BOOK_W = 61.0f, BOOK_H = 48.0f, BOOK_SCALE = 59.0f;
+UI_DIM(BOOK_X, UI_BIG ? 7.0f : 16.0f);
+UI_DIM(BOOK_Y, UI_BIG ? 15.0f : 28.0f);
+UI_DIM(BOOK_W, UI_BIG ? 50.0f : 61.0f);
+UI_DIM(BOOK_H, UI_BIG ? 28.0f : 48.0f);
+UI_DIM(BOOK_SCALE, UI_BIG ? 34.0f : 59.0f);
 #endif
 enum { ENCHANT_SCENE_ENCHANT_BUTTONS_UP_OFFSET = 3, ENCHANT_SCENE_ENCHANT_BUTTONS_DOWN_OFFSET = -7,
        ENCHANT_SCENE_INGREDIENT_SLOT_DOWN_OFFSET = 0 };
@@ -105,6 +123,7 @@ struct LceEnchantScreen : LceContainerScreen {
         : LceContainerScreen(220.0f, 245.0f, kGrids, 6, G_INV, G_USE, G_USE),
           flip(0), oFlip(0), flipT(0), flipA(0), open(0), oOpen(0) {
         lastCost[0] = lastCost[1] = lastCost[2] = 0;
+        LARGE(176.0f, 166.0f, kGridsLarge);
     }
 
     void initMenu(ContainerMenu& m) {
@@ -216,16 +235,16 @@ struct LceEnchantScreen : LceContainerScreen {
         spriteDraw(&s.guiAtlas, ix + 5, iy + 5, 23, 23, LA_ENCH_SLOT, 0xFFFFFFFFu);
         return;
 #endif
-        const float c = kGrids[G_SLOT].cell - 4.0f;
-        const float icon = kGrids[G_SLOT].cell >= 34.0f ? 32.0f : 16.0f;
+        const float c = grids[G_SLOT].cell - 4.0f;
+        const float icon = grids[G_SLOT].cell >= 34.0f ? 32.0f : 16.0f;
         textureBind(&s.guiAtlas);
 
         (void)ix; (void)iy; (void)icon;
-        spriteDraw(&s.guiAtlas, floorf(px0 + kGrids[G_SLOT].x) + 2.0f, floorf(py0 + kGrids[G_SLOT].y) + 2.0f, c, c,
+        spriteDraw(&s.guiAtlas, floorf(px0 + grids[G_SLOT].x) + 2.0f, floorf(py0 + grids[G_SLOT].y) + 2.0f, c, c,
                    LA_ENCH_SLOT, 0xFFFFFFFFu);
         if (slotUnder(ptrX, ptrY, 0, 0, 0) == ENCH_SLOT) {
-            const float x = floorf(px0 + kGrids[G_SLOT].x), y = floorf(py0 + kGrids[G_SLOT].y);
-            guiFill(x + 2.0f, y + 2.0f, kGrids[G_SLOT].cell - 4.0f, kGrids[G_SLOT].cell - 4.0f, 0xB4EBEBEBu);
+            const float x = floorf(px0 + grids[G_SLOT].x), y = floorf(py0 + grids[G_SLOT].y);
+            guiFill(x + 2.0f, y + 2.0f, grids[G_SLOT].cell - 4.0f, grids[G_SLOT].cell - 4.0f, 0xB4EBEBEBu);
         }
     }
 

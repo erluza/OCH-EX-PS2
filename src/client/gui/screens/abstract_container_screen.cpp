@@ -137,8 +137,6 @@ static const float STICK_DEADZONE = 0.2f;
 
 static const int   SNAP_IDLE_STEPS = 8;
 
-static const float PANEL_BOTTOM = UI_HINTS_Y - 2.0f;
-
 LceContainerScreen::LceContainerScreen(float w, float h, const LceGrid* g, int n,
                                        int inv, int use, int start)
 #if defined(PLATFORM_3DS)
@@ -146,11 +144,28 @@ LceContainerScreen::LceContainerScreen(float w, float h, const LceGrid* g, int n
 #else
     : panelW(w), panelH(h), px0(floorf((480.0f - w) / 2.0f)),
 
-      py0(fminf(floorf((272.0f - h) / 2.0f), PANEL_BOTTOM - h)),
+      py0(fminf(floorf((272.0f - h) / 2.0f), UI_PANEL_BOTTOM - h)),
 #endif
       ptrX(0), ptrY(0), grids(g), ngrids(n), invGrid(inv), useGrid(use), startGrid(start),
       inputTicks(0), idleSteps(0), tap(TAP_NO_INPUT), curGrid(-1), curX(-1), curY(-1),
-      active(false) {}
+      active(false) {
+#if defined(PLATFORM_TV)
+    fits[0] = { w, h, g };
+    fits[1].g = 0;
+#endif
+}
+
+void LceContainerScreen::fit() {
+#if defined(PLATFORM_TV)
+    const int k = UI_BIG && fits[1].g ? 1 : 0;
+    if (grids == fits[k].g) return;
+    grids = fits[k].g;
+    panelW = fits[k].w; panelH = fits[k].h;
+    px0 = floorf((480.0f - panelW) / 2.0f);
+    py0 = fminf(floorf((272.0f - panelH) / 2.0f), UI_PANEL_BOTTOM - panelH);
+    if (active) { if (curGrid < 0) { curGrid = startGrid; curX = curY = 0; } centreOf(curGrid, curX, curY); }
+#endif
+}
 
 void LceContainerScreen::slotRect(int i, float* x, float* y, float* cell) const {
     for (int k = 0; k < ngrids; ++k) {
@@ -243,6 +258,7 @@ void LceContainerScreen::removed() {
 }
 
 void LceContainerScreen::open() {
+    fit();
     if (active) return;
     active = true;
     initMenu(menu);
@@ -722,6 +738,7 @@ void LceContainerScreen::renderContent(MenuState& s) {
     if (!g_level.player || !s.haveGui) return;
 
     if (!valid()) return;
+    fit();
 #if defined(PLATFORM_ANDROID)
 
     const float TALL = 245.0f;
@@ -737,7 +754,7 @@ void LceContainerScreen::renderContent(MenuState& s) {
 #if defined(PLATFORM_ANDROID)
         const bool room = guiPanelMakesRoom(panelW);
 #else
-        const bool room = left >= 4.0f;
+        const bool room = left >= (UI_BIG ? 80.0f : 4.0f);
 #endif
         const float target = (hintsPopupUp() && room) ? left : centre;
         const float d = target - px0;

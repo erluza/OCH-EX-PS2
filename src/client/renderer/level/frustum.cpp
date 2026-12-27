@@ -82,6 +82,12 @@ extern int g_fancyLeaves;
 bool leafCullBand(const ChunkMesh* c, int y0, int y1,
                   float camX, float camY, float camZ, bool fancyGraphics) {
     (void)c; (void)y0; (void)y1; (void)camX; (void)camY; (void)camZ;
+#if defined(PLATFORM_XBOX)
+
+    static const float LEAF_NEAR = 28.0f;
+    const float lx = c->cx - camX, lz = c->cz - camZ;
+    if (lx * lx + lz * lz >= LEAF_NEAR * LEAF_NEAR) return true;
+#endif
 
     return !(g_fancyLeaves && fancyGraphics);
 

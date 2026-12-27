@@ -3,6 +3,7 @@
 #include <gccore.h>
 #if defined(REMOTE_POINTER)
 #include <wiiuse/wpad.h>
+#include "client/gui/ui_large.h"
 #include "platform/menu_pointer.h"
 #include "platform/sys.h"
 #include "render/render_manager.h"
@@ -42,6 +43,7 @@ extern "C" int __wrap_wiiuse_read_data(wiimote_t* wm, unsigned char* buf, uint a
 int  g_wiiPad = 0;
 bool g_wiiPlaying = false;
 bool g_wiiNunchuk = false;
+int  g_wiiRemoteMap = 0;
 
 namespace {
 bool s_taken = false;
@@ -70,7 +72,7 @@ bool pushed(const InputPad& p) {
     return p.lx < 80 || p.lx > 176 || p.ly < 80 || p.ly > 176;
 }
 
-unsigned int s_frame = ~0u, s_heldWas = 0, s_mute = 0, s_noneUs = 0;
+unsigned int s_frame = ~0u, s_heldWas = 0, s_mute = 0, s_second = 0, s_noneUs = 0;
 bool s_ir = false;
 bool s_seen = false;
 bool s_keys = false;
@@ -122,7 +124,19 @@ unsigned int remote(const WPADData* w, unsigned int raw, bool stickPushed) {
             { WPAD_BUTTON_LEFT, BTN_L1 }, { WPAD_BUTTON_RIGHT, BTN_R1 }, { WPAD_BUTTON_UP, BTN_L3 },
             { WPAD_BUTTON_DOWN, BTN_CIRCLE },
             { WPAD_NUNCHUK_BUTTON_Z, BTN_LTRIGGER }, { WPAD_NUNCHUK_BUTTON_C, BTN_R3 } };
-        return mapped(b, kPlay);
+        if (!g_wiiRemoteMap) return mapped(b, kPlay);
+
+        const unsigned int two = WPAD_BUTTON_1 | WPAD_BUTTON_2 | WPAD_BUTTON_HOME;
+        s_second = (s_second & b) | (b & WPAD_NUNCHUK_BUTTON_C ? edge & two : 0);
+        static const Map kStick[] = {
+            { WPAD_BUTTON_A, BTN_R3 }, { WPAD_BUTTON_MINUS, BTN_L1 }, { WPAD_BUTTON_PLUS, BTN_R1 },
+            { WPAD_BUTTON_1, BTN_TRIANGLE }, { WPAD_BUTTON_2, BTN_SQUARE }, { WPAD_BUTTON_HOME, BTN_START },
+            { WPAD_NUNCHUK_BUTTON_C, BTN_CROSS } };
+        static const Map kSecond[] = { { WPAD_BUTTON_1, BTN_CIRCLE }, { WPAD_BUTTON_2, BTN_L3 }, { WPAD_BUTTON_HOME, BTN_SELECT } };
+        const bool left = g_wiiRemoteMap == 2;
+        return mapped(s_second ? b & ~(s_second | WPAD_NUNCHUK_BUTTON_C) : b, kStick) | mapped(s_second, kSecond)
+             | (b & WPAD_BUTTON_B ? left ? BTN_LTRIGGER : BTN_RTRIGGER : 0)
+             | (b & WPAD_NUNCHUK_BUTTON_Z ? left ? BTN_RTRIGGER : BTN_LTRIGGER : 0);
     }
 
     static const Map kMenu[] = {
@@ -162,6 +176,7 @@ bool inputPcPointer(float* x, float* y) {
     const bool on = g_wiiPad >= 2 && s_seen && !s_keys;
     *x = on ? s_mx : -1000.0f;
     *y = on ? s_my : -1000.0f;
+    if (on && g_uiBig) { *x = 240 + (*x - 240) / 2; *y = 136 + (*y - 136) / 2; }
     return on;
 }
 bool inputPointerShown(float* x, float* y, bool* playing) {
@@ -169,6 +184,7 @@ bool inputPointerShown(float* x, float* y, bool* playing) {
     *playing = g_wiiPlaying;
     if (g_wiiPad < 2 || !s_seen || s_keys || s_ownAsked) return false;
     if (!g_wiiPlaying) return true;
+    if (g_wiiRemoteMap) return false;
     const float dx = (s_mx - 240) / 240, dy = (s_my - 136) / 240;
     return dx * dx + dy * dy > 0.16f * 0.16f;
 }
@@ -184,7 +200,7 @@ void inputPointerLook(float* x, float* y) {
     float dt = (now - s_was) * 1e-6f;
     s_was = now;
     if (dt > 0.1f) { dt = 0; s_ease = 0; }
-    if (g_wiiPad < 2 || !s_seen) return;
+    if (g_wiiPad < 2 || !s_seen || g_wiiRemoteMap) return;
     s_ease = fminf(1.0f, s_ease + dt * 2);
     const float DEAD = 0.16f, FULL = 0.85f, SPEED = 180.0f;
     const float dx = (s_mx - 240) / 240, dy = (s_my - 136) / 240, off = sqrtf(dx * dx + dy * dy);
@@ -264,7 +280,13 @@ void inputPeek(InputPad* pad) {
 #if defined(REMOTE_POINTER)
     if (changed) s_mute = b;
     if (w && !classic) {
-        if (g_wiiNunchuk) stick(w->exp.nunchuk.js, &pad->lx, &pad->ly);
+        const bool stickLook = g_wiiPlaying && g_wiiRemoteMap;
+        if (g_wiiNunchuk) stick(w->exp.nunchuk.js, stickLook ? &pad->rx : &pad->lx, stickLook ? &pad->ry : &pad->ly);
+        if (stickLook) {
+            const int x = !!(b & WPAD_BUTTON_RIGHT) - !!(b & WPAD_BUTTON_LEFT), y = !!(b & WPAD_BUTTON_DOWN) - !!(b & WPAD_BUTTON_UP);
+            if (x) pad->lx = axis(x, 1);
+            if (y) pad->ly = axis(y, 1);
+        }
         pad->buttons |= remote(w, b, g_wiiNunchuk && pushed(*pad));
     } else { s_seen = false; s_heldWas = 0; }
 #else

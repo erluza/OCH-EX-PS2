@@ -523,8 +523,6 @@ void menuHintsDraw(MenuState& s) {
         }
         hints[n++] = (ButtonHint){ BTN_ICON_UP,     BTN_UP,     "" };
         hints[n++] = (ButtonHint){ BTN_ICON_DOWN,   BTN_DOWN,   "Move" };
-        hints[n++] = (ButtonHint){ menuShoulderIcon(false), BTN_LTRIGGER, "" };
-        hints[n++] = (ButtonHint){ menuShoulderIcon(true),  BTN_RTRIGGER, "Layout" };
         hints[n++] = (ButtonHint){ BTN_ICON_LEFT,   BTN_LEFT,   "" };
         hints[n++] = (ButtonHint){ BTN_ICON_RIGHT,  BTN_RIGHT,  "Change" };
         hints[n++] = menuFaceHint(true, "Select");

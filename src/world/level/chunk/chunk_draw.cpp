@@ -15,9 +15,15 @@ extern World g_world;
 static inline __attribute__((always_inline)) void packOne(DrawVertex* o, const ChunkVertex& v,
         float fox, float foy, float foz, int& lo, int& hi) {
     o->u = uvQ(v.u); o->v = uvQ(v.v);
+#if defined(PLATFORM_XBOX)
+    const signed char* kn = g_keyNormal[v.color >> 24];
+    o->color = (v.color & 0x00FFFFFFu) | (unsigned int)kn[0] << 24;
+    o->ny = kn[1];
+#else
     o->color = color8888To5650(v.color);
     const signed char* kn = g_keyNormal[v.color >> 24];
     o->nx = kn[0]; o->ny = kn[1]; o->nz = kn[2]; o->npad = 0;
+#endif
 
     const float x = v.x - fox, y = v.y - foy, z = v.z - foz;
     o->x = posQ(x); o->y = posQ(y); o->z = posQ(z);
@@ -29,7 +35,7 @@ static void packRun(DrawVertex* d, const ChunkVertex* s, int n, int ox, int oy, 
     int lo = *qlo, hi = *qhi;
     const float fox = (float)ox, foy = (float)oy, foz = (float)oz;
     int i = 0;
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     for (; i + 6 <= n; i += 6, d += 4, s += 6) {
         packOne(d + 0, s[0], fox, foy, foz, lo, hi);
         packOne(d + 1, s[1], fox, foy, foz, lo, hi);
@@ -71,7 +77,7 @@ void chunkMeshPoolInit(void* mem, unsigned bytes) {
     alignas(MeshPool) static char room[sizeof(MeshPool)];
     s_pool = new (room) MeshPool(mem, bytes);
     s_poolBytes = bytes;
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     if (void* spare = memalign(64, SPARE_BYTES)) {
         alignas(MeshPool) static char spareRoom[sizeof(MeshPool)];
         s_spare = new (spareRoom) MeshPool(spare, SPARE_BYTES);
@@ -106,7 +112,7 @@ static void* meshAlloc(size_t n) {
         p = s_pool->alloc(n);
         sysSemaSignal(s_poolLock);
     }
-#if !defined(PLATFORM_3DS)
+#if !defined(PLATFORM_3DS) && !defined(PLATFORM_XBOX)
 
     if (!p && (!s_pool || g_meshEditBuild || !chunkMeshHeapShort())) p = memalign(64, n);
 #endif
@@ -123,7 +129,7 @@ void chunkMeshFree(void* p) {
     sysSemaSignal(s_poolLock);
 }
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 unsigned g_newBorrowed = 0;
 static void* newOrNull(size_t n) {
     void* p = malloc(n ? n : 1);
@@ -377,7 +383,7 @@ void chunkSetModelOrigin(int ox, int oy, int oz, float scaleMul) {
 
 static const Renderer::eVertexType CHUNK_VTX_FMT = Renderer::VERTEX_TYPE_CHUNK;
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
 void chunkFacingSort(ChunkFacing* f, DrawVertex* v, int triVerts) {
     static DrawVertex* tmp = 0;
@@ -463,7 +469,7 @@ void chunkDrawNoMipSection(const ChunkSection* s, int part) {
     s->drawFrame = g_renderer.FrameId();
     chunkSetModel(s, SEAM_OVERSCALE_OPAQUE);
     if (count > 0 && tail > 0 && plant == lava) count += tail, tail = 0;
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
     if (part == NOMIP_ALL || part == NOMIP_NO_LAVA) {
         if (count > plant) { tail = count - plant; count = plant; }

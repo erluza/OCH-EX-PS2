@@ -27,7 +27,9 @@ extern Level g_level;
 enum { G_PAY, G_INV, G_USE, G_POWER1, G_POWER2, G_POWER3, G_SECOND, G_DONE };
 
 enum { B_POWERS = BEACON_USE_END, B_SECOND = B_POWERS + 5, B_CONFIRM = B_SECOND + 2, B_CANCEL, B_END };
-static const float CELL = 24.0f, BTN = 22.0f, DONE = 28.0f;
+UI_DIM(CELL, UI_BIG ? 23.0f : 24.0f);
+static const float BTN = 22.0f;
+UI_DIM(DONE, UI_BIG ? 23.0f : 28.0f);
 #if defined(PLATFORM_3DS)
 static const float PAY_Y = 90.0f;
 static const LceGrid kGrids[] = {
@@ -42,8 +44,13 @@ static const LceGrid kGrids[] = {
 };
 static const float PYRAMID[4][2] = { { 12, 50 }, { 12, 77 }, { 12, 104 }, { 102, 50 } }, PAY_X = 102;
 #else
-static const float PYRAMID[4][2] = { { 16, 27 }, { 16, 53 }, { 16, 79 }, { 124, 53 } }, PAY_X = 11;
-static const float PAY_Y = 106.0f;
+static const float PYRAMID[4][2] = { { 16, 27 }, { 16, 53 }, { 16, 79 }, { 124, 53 } };
+#if defined(PLATFORM_TV)
+static const float PYRAMID_LARGE[4][2] = { { 7, 17 }, { 7, 40 }, { 7, 63 }, { 96, 40 } };
+#define PYRAMID (UI_BIG ? PYRAMID_LARGE : PYRAMID)
+#endif
+UI_DIM(PAY_X, UI_BIG ? 7 : 11);
+UI_DIM(PAY_Y, UI_BIG ? 87.0f : 106.0f);
 static const LceGrid kGrids[] = {
     { BEACON_PAY,        1, 1,  92.0f, PAY_Y, 22.0f, false },
     { BEACON_SLOT_START, 9, 3,  11.0f, 145.0f, 22.0f, false },
@@ -54,6 +61,15 @@ static const LceGrid kGrids[] = {
     { B_SECOND,          2, 1, 150.0f, 52.0f, CELL, false, true },
     { B_CONFIRM,         2, 1, 146.0f, 104.0f, DONE, false, true },
 };
+LARGE_GRIDS(kGridsLarge,
+    { BEACON_PAY, 1, 1, 80.0f, 87.0f, 18.0f, false },
+    { BEACON_SLOT_START, 9, 3, 7.0f, 118.0f, 18.0f, false },
+    { BEACON_USE_START, 9, 1, 7.0f, 176.0f, 18.0f, false },
+    { B_POWERS, 2, 1, 28.0f, 15.0f, 23.0f, false, true },
+    { B_POWERS + 2, 2, 1, 28.0f, 38.0f, 23.0f, false, true },
+    { B_POWERS + 4, 1, 1, 39.0f, 61.0f, 23.0f, false, true },
+    { B_SECOND, 2, 1, 117.0f, 38.0f, 23.0f, false, true },
+    { B_CONFIRM, 2, 1, 117.0f, 85.0f, 23.0f, false, true });
 #endif
 
 static BeaconTileEntity* s_beacon = nullptr;
@@ -64,7 +80,7 @@ static Texture s_art;
 static signed char s_artState = 0;
 
 struct LceBeaconScreen : LceContainerScreen {
-    LceBeaconScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 8, G_INV, G_USE, G_USE) {}
+    LceBeaconScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 8, G_INV, G_USE, G_USE) { LARGE(176.0f, 201.0f, kGridsLarge); }
 
     void initMenu(ContainerMenu& m) {
         beaconMenuInit(m);
@@ -119,7 +135,7 @@ struct LceBeaconScreen : LceContainerScreen {
             default:
                 if (dir == TAP_UP) { ng = g == G_POWER1 ? G_USE : g - 1; off = g == G_POWER1 ? -1 : 0; }
                 else if (dir == TAP_DOWN) ng = g == G_POWER3 ? G_PAY : g + 1;
-                else if (*tx < 0 || *tx >= kGrids[g].cols) { ng = G_SECOND; off = *tx < 0 ? -2 : *tx; }
+                else if (*tx < 0 || *tx >= grids[g].cols) { ng = G_SECOND; off = *tx < 0 ? -2 : *tx; }
         }
         updateSlotPosition(g, ng, dir, tx, ty, off);
         return ng;
@@ -171,7 +187,7 @@ struct LceBeaconScreen : LceContainerScreen {
         if (slot == B_CONFIRM) {
             if (s_artState < 0) return;
             textureBind(&s_art);
-            spriteDraw(&s_art, x - 1, y, 28, 28, 88, 0, 28, 28, tint);
+            spriteDraw(&s_art, x + (UI_BIG ? 4 : -1), y + (UI_BIG ? 4 : 0), UI_BIG ? 14 : 28, UI_BIG ? 14 : 28, 88, 0, 28, 28, tint);
         } else if (slot == B_CANCEL) {
             const struct { float u, v, w, h; } c = { LA_ANVIL_CROSS };
             textureBind(&s.guiAtlas);
@@ -188,8 +204,8 @@ struct LceBeaconScreen : LceContainerScreen {
 #if defined(PLATFORM_3DS)
         title = getBlockName(BLOCK_BEACON, 0);
 #else
-        lceDrawLabel(s, px0 + 6, py0 + 10, 104, 8, getString(IDS_BEACON_PRIMARY), LCE_ALIGN_CENTRE);
-        lceDrawLabel(s, px0 + 110, py0 + 10, 104, 8, getString(IDS_BEACON_SECONDARY), LCE_ALIGN_CENTRE);
+        lceDrawLabel(s, px0 + (UI_BIG ? 2 : 6), py0 + (UI_BIG ? 3 : 10), UI_BIG ? 82 : 104, 8, getString(IDS_BEACON_PRIMARY), LCE_ALIGN_CENTRE);
+        lceDrawLabel(s, px0 + (UI_BIG ? 83 : 110), py0 + (UI_BIG ? 3 : 10), UI_BIG ? 90 : 104, 8, getString(IDS_BEACON_SECONDARY), LCE_ALIGN_CENTRE);
 #endif
         drawGridLabel(s, G_INV, "Inventory");
         if (s_artState > 0) {
@@ -200,13 +216,13 @@ struct LceBeaconScreen : LceContainerScreen {
         }
         static const short PAYMENT[4] = { ITEM_EMERALD, ITEM_DIAMOND, ITEM_GOLD_INGOT, ITEM_IRON_INGOT };
         for (int i = 0; i < 4; i++)
-            drawGuiItem(s.font, ItemInstance(PAYMENT[i], 1, 0), floorf(px0 + PAY_X + 19 * i), floorf(py0 + PAY_Y + 3), 16);
+            drawGuiItem(s.font, ItemInstance(PAYMENT[i], 1, 0), floorf(px0 + PAY_X + (UI_BIG ? 17 : 19) * i), floorf(py0 + PAY_Y + (UI_BIG ? 1 : 3)), 16);
         for (int k = G_POWER1; k <= G_DONE; k++)
-            for (int j = 0; j < kGrids[k].cols; j++) {
-                const int slot = kGrids[k].first + j;
+            for (int j = 0; j < grids[k].cols; j++) {
+                const int slot = grids[k].first + j;
                 if (slot < B_CONFIRM && !effectOf(slot)) continue;
-                drawButton(s, slot, floorf(px0 + kGrids[k].x + kGrids[k].cell * j) + 1, floorf(py0 + kGrids[k].y) + 1,
-                           kGrids[k].cell - (CELL - BTN));
+                drawButton(s, slot, floorf(px0 + grids[k].x + grids[k].cell * j) + 1, floorf(py0 + grids[k].y) + 1,
+                           grids[k].cell - (CELL - BTN));
             }
     }
 

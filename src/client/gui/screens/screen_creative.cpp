@@ -43,13 +43,15 @@ static const LceGrid kGrids[] = {
     { CRE_USE_START,     9,             1,             USE_X,  USE_Y,  CELL, false, true },
 };
 #else
-static const float CELL = 34.0f;
-static const float GRID_W = CELL * CREATIVE_COLS;
-static const float SB_GAP = 8.0f, SB_W = 27.0f;
-static const float PANEL_W = GRID_W + 2.0f * (SB_GAP + SB_W + SB_GAP);
-static const float GRID_X = (PANEL_W - GRID_W) / 2.0f, GRID_Y = 64.0f;
-static const float USE_X  = GRID_X + (GRID_W - CELL * 9) / 2.0f;
-static const float USE_Y  = GRID_Y + CELL * CREATIVE_ROWS + 6.0f;
+UI_DIM(CELL, UI_BIG ? 18.0f : 34.0f);
+UI_DIM(GRID_W, CELL * CREATIVE_COLS);
+UI_DIM(SB_GAP, UI_BIG ? 3.0f : 8.0f);
+UI_DIM(SB_W, UI_BIG ? 14.0f : 27.0f);
+UI_DIM(PANEL_W, GRID_W + 2.0f * (SB_GAP + SB_W + SB_GAP));
+UI_DIM(GRID_X, (PANEL_W - GRID_W) / 2.0f);
+UI_DIM(GRID_Y, UI_BIG ? 38.0f : 64.0f);
+UI_DIM(USE_X, GRID_X + (GRID_W - CELL * 9) / 2.0f);
+UI_DIM(USE_Y, GRID_Y + CELL * CREATIVE_ROWS + 6.0f);
 #if defined(PLATFORM_3DS)
 static const LceGrid kGrids[] = {
     { CRE_PALETTE_START, CREATIVE_COLS, CREATIVE_ROWS, CTR_BAR_X, 95.0f, CELL, false },
@@ -60,20 +62,30 @@ static const LceGrid kGrids[] = {
     { CRE_PALETTE_START, CREATIVE_COLS, CREATIVE_ROWS, GRID_X, GRID_Y, CELL, false },
     { CRE_USE_START,     9,             1,             USE_X,  USE_Y,  CELL, false },
 };
+
+LARGE_GRIDS(kGridsLarge,
+    { CRE_PALETTE_START, CREATIVE_COLS, CREATIVE_ROWS, 20.0f, 38.0f, 18.0f, false },
+    { CRE_USE_START, 9, 1, 29.0f, 44.0f + 18.0f * CREATIVE_ROWS, 18.0f, false });
 #endif
 #endif
 static_assert(CRE_PALETTE_END - CRE_PALETTE_START == CREATIVE_PAGE, "menu slots != one page");
 
-#if !defined(PLATFORM_PS2)
-static const float PANEL_H = USE_Y + CELL + 8.0f;
-#endif
+#if defined(PLATFORM_PS2)
 static const float TAB_H   = 41.0f;
+#else
+UI_DIM(PANEL_H, USE_Y + CELL + 8.0f);
+UI_DIM(TAB_H, UI_BIG ? 22.0f : 41.0f);
+#endif
 
-static const float TAB_C = 4.0f, TAB_DC = 2.0f * TAB_C;
+static const float TAB_C = 4.0f;
+UI_DIM(TAB_DC, (UI_BIG ? 1.0f : 2.0f) * TAB_C);
 static float tabX(int t)   { return floorf(PANEL_W * t / CREATIVE_TABS); }
 static float tabW(int t)   { return t == CREATIVE_TABS - 1 ? PANEL_W - tabX(t) : tabX(t + 1) - tabX(t); }
 
-static const float LABEL_X = GRID_X, LABEL_Y = TAB_H + LCE_TITLE_Y, LABEL_W = GRID_W, LABEL_H = 8.0f;
+UI_DIM(LABEL_X, GRID_X);
+UI_DIM(LABEL_Y, TAB_H + LCE_TITLE_Y);
+UI_DIM(LABEL_W, GRID_W);
+static const float LABEL_H = 8.0f;
 
 #if defined(PLATFORM_PS2)
 static const float ARROW_H = 6.0f, UP_Y = 31.0f;
@@ -83,17 +95,19 @@ static const float THUMB = 11.0f;
 static const float PANEL_BORDER = 0.0f;
 static const float SB_X = 214.0f, SB_W = 14.0f;
 #else
-static const float ARROW_H = 19.0f, UP_Y = GRID_Y - ARROW_H;
-static const float TRACK_Y = GRID_Y, TRACK_H = CELL * CREATIVE_ROWS + 2.0f;
-static const float DOWN_Y = TRACK_Y + TRACK_H;
+UI_DIM(ARROW_H, UI_BIG ? 10.0f : 19.0f);
+UI_DIM(UP_Y, GRID_Y - ARROW_H);
+UI_DIM(TRACK_Y, GRID_Y);
+UI_DIM(TRACK_H, CELL * CREATIVE_ROWS + 2.0f);
+UI_DIM(DOWN_Y, TRACK_Y + TRACK_H);
 
-static const float TRACK_IN_X = 5.0f, TRACK_IN_W = 20.0f;
+UI_DIM(TRACK_IN_X, UI_BIG ? 2.0f : 5.0f);
+UI_DIM(TRACK_IN_W, UI_BIG ? 10.0f : 20.0f);
 
-static const float THUMB = 28.0f;
+UI_DIM(THUMB, UI_BIG ? 14.0f : 28.0f);
 
-static const float PANEL_BORDER = 3.0f * LA_PANEL_DRAW / LA_PANEL_CORNER;
-static const float SB_X = floorf((GRID_X + GRID_W + PANEL_W - PANEL_BORDER) / 2.0f
-                                 - TRACK_IN_X - TRACK_IN_W / 2.0f + 0.5f);
+UI_DIM(PANEL_BORDER, 3.0f * LA_PANEL_DRAW / LA_PANEL_CORNER);
+UI_DIM(SB_X, floorf((GRID_X + GRID_W + PANEL_W - PANEL_BORDER) / 2.0f - TRACK_IN_X - TRACK_IN_W / 2.0f + 0.5f));
 #endif
 
 #if defined(PLATFORM_PS2)
@@ -113,6 +127,7 @@ bool creativeArtEnsure() {
 #endif
 
 struct Cell { float x, y, w, h; };
+UI_DIM(HK, UI_BIG ? 0.5f : 1.0f);
 
 struct LceCreativeScreen : LceContainerScreen {
     int  tab = 0;
@@ -122,7 +137,7 @@ struct LceCreativeScreen : LceContainerScreen {
     int  fromX = 0, fromY = 0;
 
     LceCreativeScreen()
-        : LceContainerScreen(PANEL_W, PANEL_H, kGrids, 2, -1, G_USE, G_USE) {
+        : LceContainerScreen(PANEL_W, PANEL_H, kGrids, 2, -1, G_USE, G_USE) { LARGE(220.0f, 70.0f + 18.0f * CREATIVE_ROWS, kGridsLarge);
 #if defined(PLATFORM_PS2)
         px0 = floorf((480.0f - PANEL_W) * 0.5f + 0.5f);
         py0 = 34.0f;   // (256 - 174) * 2 / 5 mapped to the 272 canvas
@@ -305,7 +320,7 @@ struct LceCreativeScreen : LceContainerScreen {
 #if defined(PLATFORM_3DS)
     static bool startScrolls() { return false; }
 #else
-    static bool startScrolls() { return !controlSchemeIsPadLayout() && controlSchemeActive() != SCHEME_VITA; }
+    static bool startScrolls() { return !controlSchemeIsPadLayout() && !controlSchemeIsStylus(controlSchemeActive()); }
 #endif
     void handleInput(MenuState& s, unsigned int pressed, unsigned int held) {
 #if defined(PLATFORM_ANDROID)
@@ -417,7 +432,7 @@ struct LceCreativeScreen : LceContainerScreen {
     }
     static void sprite(MenuState& s, const Cell& c, float x, float y) {
         textureBind(&s.guiAtlas);
-        spriteDraw(&s.guiAtlas, floorf(x), floorf(y), c.w, c.h, c.x, c.y, c.w, c.h, 0xFFFFFFFFu);
+        spriteDraw(&s.guiAtlas, floorf(x), floorf(y), c.w * HK, c.h * HK, c.x, c.y, c.w, c.h, 0xFFFFFFFFu);
     }
 
 #if defined(PLATFORM_3DS)
@@ -529,16 +544,16 @@ struct LceCreativeScreen : LceContainerScreen {
         }
         {
             const Cell& on = tab == 0 ? kOnL : tab == CREATIVE_TABS - 1 ? kOnR : kOnM;
-            const float top = Y - P(2.0f), bottom = BY + 6.0f;
-            nine(s, on, TAB_C, X + tabX(tab), top, tabW(tab) + (tab == CREATIVE_TABS - 1 ? 0.0f : 2.0f), bottom - top, TAB_DC);
+            const float top = Y - P(2.0f), bottom = BY + (UI_BIG ? 3.0f : 6.0f);
+            nine(s, on, TAB_C, X + tabX(tab), top, tabW(tab) + (tab == CREATIVE_TABS - 1 ? 0.0f : UI_BIG ? 1.0f : 2.0f), bottom - top, TAB_DC);
         }
 
         for (int t = 0; t < CREATIVE_TABS; ++t) {
             const Cell& ic = kIcon[t];
-            const float faceL = 6.0f, faceR = tabW(t) - 4.0f, faceT = 6.0f, faceB = TAB_H;
+            const float faceL = UI_BIG ? 3.0f : 6.0f, faceR = tabW(t) - (UI_BIG ? 2.0f : 4.0f), faceT = UI_BIG ? 3.0f : 6.0f, faceB = TAB_H;
             const float lift = t == tab ? P(2.0f) : 0.0f;
-            sprite(s, ic, X + tabX(t) + floorf((faceL + faceR - ic.w) / 2.0f),
-                   Y - lift + floorf((faceT + faceB - ic.h) / 2.0f));
+            sprite(s, ic, X + tabX(t) + floorf((faceL + faceR - ic.w * HK) / 2.0f),
+                   Y - lift + floorf((faceT + faceB - ic.h * HK) / 2.0f));
         }
         lceDrawLabel(s, X + LABEL_X, Y + LABEL_Y, LABEL_W, LABEL_H, CreativeItems::tabName(tab), LCE_ALIGN_CENTRE);
 
@@ -547,8 +562,8 @@ struct LceCreativeScreen : LceContainerScreen {
         const unsigned int a = off ? 0x80000000u : 0xFF000000u;
         const float tx = X + SB_X + TRACK_IN_X, ty = Y + TRACK_Y;
         guiFill(tx, ty, TRACK_IN_W, TRACK_H, a | 0x323232u);
-        guiFill(tx + 2.0f, ty + 2.0f, TRACK_IN_W - 2.0f, TRACK_H - 2.0f, a | 0xEBEBEBu);
-        guiFill(tx + 2.0f, ty + 2.0f, TRACK_IN_W - 4.0f, TRACK_H - 4.0f, a | 0x8C8C8Cu);
+        guiFill(tx + 2 * HK, ty + 2 * HK, TRACK_IN_W - 2 * HK, TRACK_H - 2 * HK, a | 0xEBEBEBu);
+        guiFill(tx + 2 * HK, ty + 2 * HK, TRACK_IN_W - 4 * HK, TRACK_H - 4 * HK, a | 0x8C8C8Cu);
         {
 
             const float travel = TRACK_H - THUMB;
@@ -558,13 +573,13 @@ struct LceCreativeScreen : LceContainerScreen {
 #endif
             const float thy = ty - P(2.0f) + (off ? 0.0f : floorf(travel * at + 0.5f));
             textureBind(&s.guiAtlas);
-            spriteDraw(&s.guiAtlas, tx + (TRACK_IN_W - THUMB) / 2.0f, thy, kThumb.w, kThumb.h,
+            spriteDraw(&s.guiAtlas, tx + (TRACK_IN_W - THUMB) / 2.0f, thy, kThumb.w * HK, kThumb.h * HK,
                        kThumb.x, kThumb.y, kThumb.w, kThumb.h, a | 0xFFFFFFu);
         }
         if (page[tab] > 0)
-            sprite(s, kUp, tx + (TRACK_IN_W - kUp.w) / 2.0f, Y + UP_Y + floorf((ARROW_H - kUp.h) / 2.0f));
+            sprite(s, kUp, tx + (TRACK_IN_W - kUp.w * HK) / 2.0f, Y + UP_Y + floorf((ARROW_H - kUp.h * HK) / 2.0f));
         if (page[tab] < n - 1)
-            sprite(s, kDown, tx + (TRACK_IN_W - kDown.w) / 2.0f, Y + DOWN_Y + floorf((ARROW_H - kDown.h) / 2.0f));
+            sprite(s, kDown, tx + (TRACK_IN_W - kDown.w * HK) / 2.0f, Y + DOWN_Y + floorf((ARROW_H - kDown.h * HK) / 2.0f));
     }
 #endif
 };

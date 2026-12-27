@@ -32,23 +32,27 @@ bool g_tradingOpen = false;
 struct Cell { float x, y, w, h; };
 
 static const int   DISPLAY_TRADES_COUNT = 7;
-static const float SCENE_W = 364.0f, SCENE_H = 243.0f;
-static const float BAR_X = 48.0f, BAR_Y = 50.0f;
-static const float ROW_BOX = 38.0f, ROW_ICON = 32.0f;
-static const float INV_CELL = 22.0f;
+UI_DIM(SCENE_W, UI_BIG ? 300.0f : 364.0f);
+UI_DIM(SCENE_H, UI_BIG ? 155.0f : 243.0f);
+UI_DIM(HK, UI_BIG ? 0.5f : 1.0f);
+UI_DIM(BAR_X, UI_BIG ? 73.0f : 48.0f);
+UI_DIM(BAR_Y, UI_BIG ? 21.0f : 50.0f);
+UI_DIM(ROW_BOX, UI_BIG ? 22.0f : 38.0f);
+UI_DIM(ROW_ICON, UI_BIG ? 16.0f : 32.0f);
+UI_DIM(INV_CELL, UI_BIG ? 18.0f : 22.0f);
 
 static int s_villagerId = 0;
 static int s_selectedSlot = 0, s_offersStartIndex = 0;
 
 static std::vector<std::pair<MerchantRecipe*, int> > s_activeOffers;
 
-static float P(float v) { return floorf(v * LCE_K + 0.5f); }
+static float P(float v) { return UI_BIG ? v : floorf(v * LCE_K + 0.5f); }
 static float panelW() { return 2.0f * P(BAR_X) + DISPLAY_TRADES_COUNT * ROW_BOX; }
 [[maybe_unused]] static float PX(float v) { return floorf(v * panelW() / SCENE_W + 0.5f); }
-static const float ROW_DY = ROW_BOX - 32.0f;
+UI_DIM(ROW_DY, UI_BIG ? 0.0f : ROW_BOX - 32.0f);
 static float panelH() { return P(SCENE_H) + ROW_DY; }
 [[maybe_unused]] static float panelX() { return floorf((480.0f - panelW()) / 2.0f); }
-[[maybe_unused]] static float panelY() { return fminf(floorf((272.0f - panelH()) / 2.0f), UI_HINTS_Y - 2.0f - panelH()); }
+[[maybe_unused]] static float panelY() { return fminf(floorf((272.0f - panelH()) / 2.0f), UI_PANEL_BOTTOM - panelH()); }
 
 static Villager* merchant() {
     Entity* e = s_villagerId ? g_level.getEntity(s_villagerId) : 0;
@@ -199,7 +203,7 @@ static void exclaim(MenuState& s, float x, float y, float box) {
     static const Cell k2 = { LA_C_EXCLAIM_2X2 };
     const float o = P(box / 38.0f);
     textureBind(&s.guiAtlas);
-    spriteDraw(&s.guiAtlas, floorf(x + o), floorf(y + o), k2.w, k2.h, k2.x, k2.y, k2.w, k2.h, 0xFFFFFFFFu);
+    spriteDraw(&s.guiAtlas, floorf(x + o), floorf(y + o), k2.w * HK, k2.h * HK, k2.x, k2.y, k2.w, k2.h, 0xFFFFFFFFu);
 }
 
 static void item(MenuState& s, const ItemInstance& it, float x, float y, float box, float icon) {
@@ -283,7 +287,7 @@ void LceTradingScreen::renderContent(MenuState& s) {
         const float bx = rowX + ROW_BOX * i;
         int offerIndex = i + s_offersStartIndex;
         bool red = offerIndex < (int)s_activeOffers.size() && !canMake(s_activeOffers[offerIndex].first);
-        nine(s, red ? kRed : kSlot, LA_SLOT_CORNER, bx, rowY, ROW_BOX, ROW_BOX, 2);
+        nine(s, red ? kRed : kSlot, LA_SLOT_CORNER, bx, rowY, ROW_BOX, ROW_BOX, 2 * HK);
         if (offerIndex < (int)s_activeOffers.size())
             item(s, s_activeOffers[offerIndex].first->getSellItem(), bx, rowY, ROW_BOX, ROW_ICON);
         if (red) exclaim(s, bx, rowY, ROW_BOX);
@@ -297,15 +301,15 @@ void LceTradingScreen::renderContent(MenuState& s) {
     {
         static const Cell kUp = { LA_C_CSCROLL_UP }, kDown = { LA_C_CSCROLL_DOWN };
         textureBind(&s.guiAtlas);
-        const float aw = kUp.h, ah = kUp.w;
+        const float aw = kUp.h * HK, ah = kUp.w * HK;
         const float ay = floorf(rowY + (ROW_BOX - ah) / 2.0f);
 
         if (s_offersStartIndex > 0)
             spriteDrawRot(&s.guiAtlas, floorf(rowX - 2.0f - aw), ay + ah, 0.0f, -1.0f,
-                          0, 0, kUp.w, kUp.h, kUp.x, kUp.y, kUp.w, kUp.h, 0xFFFFFFFFu);
+                          0, 0, kUp.w * HK, kUp.h * HK, kUp.x, kUp.y, kUp.w, kUp.h, 0xFFFFFFFFu);
         if (s_offersStartIndex + DISPLAY_TRADES_COUNT < (int)s_activeOffers.size())
             spriteDrawRot(&s.guiAtlas, floorf(rowX + ROW_BOX * DISPLAY_TRADES_COUNT + 2.0f), ay + ah, 0.0f, -1.0f,
-                          0, 0, kDown.w, kDown.h, kDown.x, kDown.y, kDown.w, kDown.h, 0xFFFFFFFFu);
+                          0, 0, kDown.w * HK, kDown.h * HK, kDown.x, kDown.y, kDown.w, kDown.h, 0xFFFFFFFFu);
 #if defined(PLATFORM_ANDROID)
         if (s_offersStartIndex > 0) inputTouchHint(rowX - 14.0f - aw, rowY, aw + 14.0f, ROW_BOX, BTN_LTRIGGER);
         if (s_offersStartIndex + DISPLAY_TRADES_COUNT < (int)s_activeOffers.size())
@@ -313,40 +317,40 @@ void LceTradingScreen::renderContent(MenuState& s) {
 #endif
     }
 
-    const float boxY = Y + P(113) + ROW_DY, boxH = P(121);
-    nine(s, kInset, 2, X + PX(10), boxY, PX(126.8f), boxH, 2);
-    nine(s, kInset, 2, X + PX(139.6f), boxY, PX(215.7f), boxH, 2);
+    const float boxY = Y + P(UI_BIG ? 50 : 113) + ROW_DY, boxH = P(UI_BIG ? 98 : 121);
+    nine(s, kInset, 2, X + PX(UI_BIG ? 7 : 10), boxY, PX(UI_BIG ? 117 : 126.8f), boxH, 2 * HK);
+    nine(s, kInset, 2, X + PX(UI_BIG ? 127 : 139.6f), boxY, PX(UI_BIG ? 166 : 215.7f), boxH, 2 * HK);
 
-    wrapped(s, getString(IDS_REQUIRED_ITEMS_FOR_TRADE), X + PX(10) + 4.0f, Y + P(116) + ROW_DY,
-            PX(126.8f) - 8.0f, P(151) - P(116) - 2.0f);
-    const float reqBox = P(38), reqIcon = P(38 - 6);
+    wrapped(s, getString(IDS_REQUIRED_ITEMS_FOR_TRADE), X + PX(UI_BIG ? 7 : 10) + 4.0f, Y + P(UI_BIG ? 53 : 116) + ROW_DY,
+            PX(UI_BIG ? 117 : 126.8f) - 8.0f, UI_BIG ? 20.0f : P(151) - P(UI_BIG ? 53 : 116) - 2.0f);
+    const float reqBox = P(UI_BIG ? 22 : 38), reqIcon = P(UI_BIG ? 16 : 38 - 6);
     for (int r = 0; r < 2; ++r) {
-        const float rx = X + PX(15), ry = Y + P(r == 0 ? 151 : 192) + ROW_DY;
+        const float rx = X + PX(UI_BIG ? 11 : 15), ry = Y + P(UI_BIG ? 77 + 28 * r : r == 0 ? 151 : 192) + ROW_DY;
         const ItemInstance want = !sel ? ItemInstance() : (r == 0 ? sel->getBuyAItem() : sel->getBuyBItem());
 
         int matches = countMatches(want);
         bool red = sel && !want.isNull() && matches < want.count;
-        nine(s, red ? kRed : kSlot, LA_SLOT_CORNER, rx, ry, reqBox, reqBox, 2);
+        nine(s, red ? kRed : kSlot, LA_SLOT_CORNER, rx, ry, reqBox, reqBox, 2 * HK);
         if (want.isNull()) continue;
         item(s, want, rx, ry, reqBox, reqIcon);
         if (red) exclaim(s, rx, ry, reqBox);
 
-        const float nx = X + PX(57);
+        const float nx = X + PX(UI_BIG ? 37 : 57);
         wrapped(s, getBlockName(want.id, (unsigned char)want.data), nx, ry,
-                X + PX(10) + PX(126.8f) - 2.0f - nx, reqBox, LCE_ALIGN_LEFT);
+                X + PX(UI_BIG ? 7 : 10) + PX(UI_BIG ? 117 : 126.8f) - 2.0f - nx, reqBox, LCE_ALIGN_LEFT);
     }
 
     const float c = P(INV_CELL);
-    const float gx = X + PX(139.6f) + floorf((PX(215.7f) - 9.0f * c) / 2.0f);
-    const float gy = Y + P(131) + ROW_DY;
+    const float gx = X + PX(UI_BIG ? 127 : 139.6f) + floorf((PX(UI_BIG ? 166 : 215.7f) - 9.0f * c) / 2.0f);
+    const float gy = Y + P(UI_BIG ? 66 : 131) + ROW_DY;
 
-    lceDrawLabel(s, X + PX(141), floorf((Y + P(113) + ROW_DY + gy) / 2.0f) - 4.0f, PX(212), 8.0f,
+    lceDrawLabel(s, X + PX(UI_BIG ? 127 : 141), floorf((Y + P(UI_BIG ? 50 : 113) + ROW_DY + gy) / 2.0f) - 4.0f, PX(UI_BIG ? 166 : 212), 8.0f,
                  getString(IDS_INVENTORY), LCE_ALIGN_CENTRE);
     Inventory* inv = g_level.player->inventory;
     for (int i = 0; i < 36; ++i) {
         int storage = i < 27 ? 9 + i : i - 27;
         float cx = gx + c * ((i < 27 ? i : i - 27) % 9);
-        float cy = i < 27 ? gy + c * (i / 9) : Y + P(131 + 76) + ROW_DY;
+        float cy = i < 27 ? gy + c * (i / 9) : Y + P(UI_BIG ? 124 : 131 + 76) + ROW_DY;
         nine(s, kSlot, LA_SLOT_CORNER, cx, cy, c, c, 1);
         ItemInstance* it = inv->getItem(inv->firstGridSlot() + storage);
         if (it && !it->isNull()) item(s, *it, cx, cy, c, 16.0f);

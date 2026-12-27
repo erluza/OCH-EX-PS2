@@ -97,7 +97,7 @@ int Level::getRawBrightness(int x, int y, int z) const {
 }
 float Level::getBrightness(int x, int y, int z) const {
 
-    return g_brightRamp[getRawBrightness(x, y, z)];
+    return g_gameRamp[getRawBrightness(x, y, z)];
 }
 bool Level::hasChunksAt(int x0, int y0, int z0, int x1, int y1, int z1) const {
 

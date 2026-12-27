@@ -15,6 +15,8 @@ static const char* const kSaveMsgLine2 =
     "Please do not turn off your PlayStation 2 system while this icon is on-screen.";
 #elif defined(PLATFORM_GC)
     "Please do not turn off your GameCube or touch the Memory Card while this icon is on-screen.";
+#elif defined(PLATFORM_XBOX)
+    "Please do not turn off your Xbox while this icon is on-screen.";
 #elif defined(PLATFORM_WII)
     "Please do not turn off your Wii while this icon is on-screen.";
 #elif defined(PLATFORM_3DS)

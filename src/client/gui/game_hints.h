@@ -58,11 +58,12 @@ unsigned int hintsMenuInput(unsigned int pressed);
 
 bool hintsPopupUp();
 #if defined(PLATFORM_3DS)
+#include "client/gui/ui_large.h"
 #define HINT_POPUP_X 246.0f
 #else
-#define HINT_POPUP_X 255.0f
+#define HINT_POPUP_X (UI_BIG ? 266.0f : 255.0f)
 #endif
-#define HINT_POPUP_W 188.0f
+#define HINT_POPUP_W (UI_BIG ? 130.0f : 188.0f)
 
 #include "gpu/button_icons.h"
 struct MenuState;

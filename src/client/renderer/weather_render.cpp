@@ -14,7 +14,7 @@ extern World g_world;
 extern int g_cloudTicks;
 extern float g_relBaseX, g_relBaseY, g_relBaseZ;
 
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
 static const int RAIN_RADIUS = 9;
 #else
 static const int RAIN_RADIUS = 6;

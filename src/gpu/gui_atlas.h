@@ -243,7 +243,7 @@ static const short kMobEffectIcon[32][2] = {
 
 #define LA_PANEL_CORNER  8.0f
 
-#define LA_PANEL_DRAW   16.0f
+#define LA_PANEL_DRAW   (UI_BIG ? 8.0f : 16.0f)
 #define LA_SLOT_CORNER   1.0f
 #define LA_TIP_CORNER    8.0f
 

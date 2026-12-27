@@ -10,21 +10,21 @@ The biggest update so far. The game is now called **Old-Gen Edition**, runs on t
 | **PlayStation 2** | `Minecraft-Old-Gen-Edition-v2.0.0-PS2.zip` | Playable |
 | **Android** 2.0 and newer | `Minecraft-Old-Gen-Edition-v2.0.0-Android.apk` | Playable |
 | **PC (Linux)** | `Minecraft-Old-Gen-Edition-v2.0.0-PC-Linux-x86_64.zip` | Playable |
-| **Wii** | `Minecraft-Old-Gen-Edition-v2.0.0-Wii-WIP.zip` | 🚧 Work in progress |
+| **Wii** | `Minecraft-Old-Gen-Edition-v2.0.0-Wii-WIP.zip` | Playable |
 | **GameCube** | `Minecraft-Old-Gen-Edition-v2.0.0-GameCube-WIP.zip` | 🚧 Work in progress |
-| **Nintendo 3DS** | `Minecraft-Old-Gen-Edition-v2.0.0-3DS-WIP.cia` (install with FBI), or the `.zip` for the Homebrew Launcher | 🚧 Work in progress |
+| **Nintendo 3DS** | `Minecraft-Old-Gen-Edition-v2.0.0-3DS-WIP.cia` (install with FBI), or the `.zip` for the Homebrew Launcher | Playable |
 
 Each zip has a `README.txt` with the install steps.
 
 > [!WARNING]
-> **The Wii and GameCube builds have only been tested in emulators, and the 3DS one on a single old 3DS.** Expect bugs on a real console, and please report them.
+> **The GameCube build has not been tested much yet.** It runs on a real console, but expect bugs, and please report them.
 
 > [!IMPORTANT]
 > **Worlds from v1.x and from Pocket Edition do not open in this version.** On the PSP the game installs in a new folder, `MCOLDGEN`, so your old game and its worlds are not touched.
 
 ## What's new
 
-- **New platforms:** PlayStation 2, Android and PC (Linux), with Wii, GameCube and Nintendo 3DS in progress.
+- **New platforms:** PlayStation 2, Android, PC (Linux), Wii and Nintendo 3DS, with GameCube in progress.
 - **Bigger worlds:** 864×864 blocks, with villages, strongholds, mineshafts, temples and witch huts.
 - **The Nether and the End**, complete with fortresses and the Ender Dragon.
 - **The Wither**, wither skeletons, witches and bats. A villager struck by lightning becomes a witch.

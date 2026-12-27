@@ -39,6 +39,12 @@ static const LceGrid kGrids[] = {
     { FUR_SLOT_START, 9, 3,  11.0f, 137.0f, 22.0f, false },
     { FUR_USE_START,  9, 1,  11.0f, 212.0f, 22.0f, false },
 };
+LARGE_GRIDS(kGridsLarge,
+    { FUR_INGREDIENT, 1, 1, 66.0f, 16.0f, 18.0f, true },
+    { FUR_FUEL, 1, 1, 66.0f, 52.0f, 18.0f, true },
+    { FUR_RESULT, 1, 1, 122.0f, 30.0f, 26.0f, true },
+    { FUR_SLOT_START, 9, 3, 7.0f, 83.0f, 18.0f, false },
+    { FUR_USE_START, 9, 1, 7.0f, 141.0f, 18.0f, false });
 #endif
 
 static const float LIT_CX  = (124.0f + 16.0f) * K, LIT_CY  = (66.0f + 16.0f) * K;
@@ -64,7 +70,7 @@ static int meterPx(int value, int max, float atFrame1) {
 
 struct LceFurnaceScreen : LceContainerScreen {
     LceFurnaceScreen()
-        : LceContainerScreen(220.0f, 245.0f, kGrids, 5, G_INV, G_USE, G_USE) {}
+        : LceContainerScreen(220.0f, 245.0f, kGrids, 5, G_INV, G_USE, G_USE) { LARGE(176.0f, 166.0f, kGridsLarge); }
 
     void initMenu(ContainerMenu& m) { furnaceMenuInit(m); }
 #if defined(PLATFORM_3DS)
@@ -146,8 +152,8 @@ struct LceFurnaceScreen : LceContainerScreen {
     void drawUnder(MenuState& s) {
         drawTitle(s, "Furnace");
 
-        drawLabel(s, 6.0f * K, kGrids[G_ING].y,  114.0f * K, kGrids[G_ING].cell,  "Ingredient", true);
-        drawLabel(s, 6.0f * K, kGrids[G_FUEL].y, 114.0f * K, kGrids[G_FUEL].cell, "Fuel", true);
+        drawLabel(s, (UI_BIG ? 2.0f : 6.0f * K), grids[G_ING].y,  (UI_BIG ? 61.0f : 114.0f * K), grids[G_ING].cell,  "Ingredient", true);
+        drawLabel(s, (UI_BIG ? 2.0f : 6.0f * K), grids[G_FUEL].y, (UI_BIG ? 61.0f : 114.0f * K), grids[G_FUEL].cell, "Fuel", true);
         drawGridLabel(s, G_INV, "Inventory");
 
 #if defined(PLATFORM_3DS)
@@ -169,20 +175,20 @@ struct LceFurnaceScreen : LceContainerScreen {
         const Cell flameOff = { LA_FLAME_OFF }, flameOn = { LA_FLAME_ON };
         const Cell arrowOn = { LA_ARROW_ON };
 
-        const float fx = floorf(px0 + LIT_CX - 13.0f), fy = floorf(py0 + LIT_CY - 13.0f);
-        spriteDraw(&s.guiAtlas, fx, fy, 26.0f, 26.0f, LA_FLAME_OFF, 0xFFFFFFFFu);
+        const float AS = UI_BIG ? 1.0f : 2.0f, fx = UI_BIG ? px0 + 68 : floorf(px0 + LIT_CX - 13.0f), fy = UI_BIG ? py0 + 36 : floorf(py0 + LIT_CY - 13.0f);
+        spriteDraw(&s.guiAtlas, fx, fy, 13 * AS, 13 * AS, LA_FLAME_OFF, 0xFFFFFFFFu);
         int h = s_furnace->isLit() ? meterPx(s_furnace->getLitProgress(12), 12, 1.6f) : 0;
         if (h > 0) {
             const int rows = (h * (int)flameOn.h + 31) / 32;
-            spriteDraw(&s.guiAtlas, fx, fy + 2.0f * (flameOff.h - rows), 26.0f, 2.0f * rows,
+            spriteDraw(&s.guiAtlas, fx, fy + AS * (flameOff.h - rows), 13 * AS, AS * rows,
                        flameOn.x, flameOn.y + flameOn.h - rows, flameOn.w, (float)rows, 0xFFFFFFFFu);
         }
 
         int spX, spY;
         g_renderer.UiSpare(&spX, &spY);
-        const float ak = spX > 0 ? 1.0f : 1.5f;
+        const float ak = 1.0f;
         const float aw = 22.0f * ak, ah = 15.0f * ak;
-        const float ax = floorf(px0 + BURN_CX - aw * 0.5f), ay = floorf(py0 + BURN_CY - ah * 0.5f);
+        const float ax = UI_BIG ? px0 + 91 : floorf(px0 + BURN_CX - aw * 0.5f), ay = UI_BIG ? py0 + 35 : floorf(py0 + BURN_CY - ah * 0.5f);
         spriteDraw(&s.guiAtlas, ax, ay, aw, ah, LA_ARROW_OFF, 0xFFFFFFFFu);
         int w = meterPx(s_furnace->getBurnProgress(24), 24, 2.4f);
         if (w > 0) {

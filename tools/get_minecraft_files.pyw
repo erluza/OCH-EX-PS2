@@ -8,8 +8,8 @@ straight from Mojang's servers (the ones the official launcher downloads from), 
 Double-click it (Windows: needs Python from python.org; Linux: python3 get_minecraft_files.pyw).
 Sounds need ffmpeg: in the PATH, next to this file, or from  pip install imageio-ffmpeg
 
-Without a window:  python3 get_minecraft_files.pyw MINECRAFT_FOLDER [data folder] [--console wii|gc]
-The Wii and the GameCube have sound formats of their own: a data folder is for one console.
+Without a window:  python3 get_minecraft_files.pyw MINECRAFT_FOLDER [data folder] [--console wii|gc|xbox]
+The Wii, the GameCube and the Xbox have sound formats of their own: a data folder is for one console.
 GameCube: with the game's disc folder beside data (it is in the download) this also makes the .iso.
 """
 import array, functools, glob, hashlib, io, json, math, os, shutil, socket, struct, subprocess, sys, tempfile
@@ -22,6 +22,7 @@ CONSOLES = {
     '': ('PSP, PlayStation 2, 3DS, PC, Android', '<', 8, 22050, 11025, 44100, b'MCSG', b'MMU4', 'sounds.bin'),
     'wii': ('Wii', '>', 16, 24000, 24000, 48000, b'MCWS', b'MCWM', 'sounds_wii.bin'),
     'gc': ('GameCube', '>', 4, 24000, 24000, 48000, b'MCGA', b'MCWM', 'sounds_wii.bin'),
+    'xbox': ('Xbox (the first one)', '>', 4, 24000, 24000, 48000, b'MCGA', b'MCWM', 'sounds_wii.bin'),
 }
 
 def png_read(b):
@@ -388,7 +389,7 @@ if __name__ == '__main__':
         which = args[i + 1] if i + 1 < len(args) else '?'
         del args[i:i + 2]
         if which not in CONSOLES:
-            sys.exit('--console takes wii or gc')
+            sys.exit('--console takes wii, gc or xbox')
     if args:
         out = args[1] if len(args) > 1 else find_data()
         if not out:

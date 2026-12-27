@@ -27,10 +27,18 @@ static inline void decode(const DrawVertex& d, const int origin[3], float oversc
     o.lx = d.x; o.ly = d.y; o.lz = d.z;
     o.u = d.u / 32767.0f;
     o.v = d.v / 32767.0f;
+#if defined(PLATFORM_XBOX)
+    const unsigned int c = d.color | 0xFF000000u;
+#else
     const unsigned int c = color5650To8888(d.color);
+#endif
     o.r = c & 0xFF;         o.g = (c >> 8) & 0xFF;
     o.b = (c >> 16) & 0xFF; o.a = (c >> 24) & 0xFF;
+#if defined(PLATFORM_XBOX)
+    o.nx = (float)(d.color >> 24); o.ny = d.ny;
+#else
     o.nx = d.nx; o.ny = d.ny;
+#endif
 }
 
 struct Out { PieceVertex* out; int n, cap; bool full; };

@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include "platform/input.h"
 #if defined(REMOTE_POINTER)
+#include "client/gui/ui_large.h"
 #include "client/gui/screens/lce/lce_widgets.h"
 #endif
 #include <cstring>
@@ -73,6 +74,9 @@ int g_onEmulator = 0;
 unsigned char g_padRx = 128, g_padRy = 128;
 int g_lowMemPsp  = 0;
 int g_lowMemHeap = 0;
+#if defined(PLATFORM_XBOX)
+void* renderNvPoolAlloc(unsigned int bytes);
+#endif
 static void detectLowMemPsp(void) {
     enum { MAX_BLOCKS = 64 };
     void* blocks[MAX_BLOCKS];
@@ -105,6 +109,10 @@ static void detectLowMemPsp(void) {
     const int poolMB = 3;
 #elif defined(PLATFORM_WII)
     const int poolMB = 24;
+#elif defined(PLATFORM_XBOX)
+
+    const int poolMB = 20;
+#define poolAlloc(align, bytes) renderNvPoolAlloc(bytes)
 #elif defined(PLATFORM_3DS)
     const int poolMB = (int)(__ctru_linear_heap_size >> 20) - 9;
 #define poolAlloc(align, bytes) linearMemAlign(bytes, align)
@@ -521,6 +529,8 @@ int main(int argc, char* argv[]) {
     g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips_wii.png", TEX_FMT_5551);
 #elif defined(PLATFORM_3DS)
     g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips_3ds.png", TEX_FMT_5551);
+#elif defined(PLATFORM_XBOX)
+    g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips_xbox.png", TEX_FMT_5551);
 #elif defined(PLATFORM_TV)
     g_btnIconsHave     = loadTexVram(&g_btnIcons, "data/images/gui/tooltips_ps2.png",
 #if defined(PLATFORM_PS2)
@@ -548,6 +558,8 @@ int main(int argc, char* argv[]) {
     s.haveLogo         = loadTex16(&s.logo, "data/images/gui/title_gc.png", TEX_FMT_8888);
 #elif defined(PLATFORM_WII)
     s.haveLogo         = loadTex16(&s.logo, "data/images/gui/title_wii.png", TEX_FMT_8888);
+#elif defined(PLATFORM_XBOX)
+    s.haveLogo         = loadTex16(&s.logo, "data/images/gui/title_xbox.png", TEX_FMT_8888);
 #else
     extern int g_originalLogo;
     s.haveLogo         = loadTex16(&s.logo,
@@ -618,6 +630,12 @@ int main(int argc, char* argv[]) {
         const float introEnd    = introDarkAt + INTRO_FADE_OUT;
         Texture mojangSplash;
         if (loadTex(&mojangSplash, kIntroLogos[li])) {
+#if defined(PLATFORM_WII)
+
+            const int under = mojangSplash.realH + 4, rowBytes = mojangSplash.texW * 4;
+            if (under < mojangSplash.texH)
+                memset((unsigned char*)mojangSplash.data + under * rowBytes, li + 1, (mojangSplash.texH - under) * rowBytes);
+#endif
             const float startTime = nowSeconds();
             while (!g_exitRequested) {
                 const float t = nowSeconds() - startTime;
@@ -706,6 +724,7 @@ int main(int argc, char* argv[]) {
     int fpsFrames = 0;
 
     while (!g_exitRequested) {
+        guiLargeUpdate();
 
         if (g_powerResumed) {
             g_powerResumed = 0;
@@ -1050,7 +1069,7 @@ int main(int argc, char* argv[]) {
 
             profBegin(PROF_XOVER);
             if (!g_photoPending) {
-                if (Screen* over = overlayScreen()) { over->render(s); }
+                if (Screen* over = overlayScreen()) { guiLargeUpdate(); guiLargeDraw(true); over->render(s); guiLargeDraw(false); }
 #if defined(PLATFORM_3DS)
                 else ctrGameBottom(s);
 #endif
@@ -1061,7 +1080,9 @@ int main(int argc, char* argv[]) {
             gameHintsDraw(s);
             profEnd(PROF_XTIPS);
             profBegin(PROF_XPOPUP);
+            guiLargeDraw(true);
             hintsDraw(s);
+            guiLargeDraw(false);
             profEnd(PROF_XPOPUP);
             profBegin(PROF_XTOAST);
 #if defined(PLATFORM_3DS)
@@ -1107,7 +1128,7 @@ int main(int argc, char* argv[]) {
                     g_renderer.FinishFrame();
 
                     char photoDir[64];
-#if defined(PLATFORM_WII) || defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
                     std::snprintf(photoDir, sizeof(photoDir), "%s", savePath("photos"));
                     mkdir(photoDir, 0777);
 #else

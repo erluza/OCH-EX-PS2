@@ -325,6 +325,7 @@ extern float g_brightRenderRamp[16];
 extern int g_legacyGamma;
 unsigned int legacyGammaABGR(unsigned int c);
 float legacyGammaChannelF(float c);
+extern float g_gameRamp[16];
 
 #define BRIGHT_GAMMA_MAX 1.0f
 extern float g_brightGamma;
@@ -597,15 +598,25 @@ static inline short uvQ(float t) {
     return (short)(e + (e < 0 ? -0.5f : 0.5f));
 }
 
+#if defined(PLATFORM_XBOX)
+
+struct DrawVertex {
+    short x, y, z;
+    short ny;
+    short u, v;
+    unsigned int color;
+};
+#else
 struct DrawVertex {
     short u, v;
     unsigned short color;
     signed char nx, ny, nz, npad;
     short x, y, z;
 };
+#endif
 static_assert(sizeof(DrawVertex) == 16, "the GE stride and the mesh budget both assume 16 bytes");
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
 static inline int quadVerts(int triVerts) { return triVerts / 6 * 4; }
 static inline const DrawVertex& chunkTriVert(const DrawVertex* vb, int i) {
@@ -617,11 +628,11 @@ static inline int quadVerts(int triVerts) { return triVerts; }
 static inline const DrawVertex& chunkTriVert(const DrawVertex* vb, int i) { return vb[i]; }
 #endif
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 #include "render/gx/chunk_facing.h"
 #endif
 struct ChunkSection {
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     ChunkFacing face[3];
 #endif
     DrawVertex*  mesh;

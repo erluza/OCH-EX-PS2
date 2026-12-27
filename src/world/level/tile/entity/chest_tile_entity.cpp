@@ -17,6 +17,8 @@ ChestTileEntity::ChestTileEntity()
 ChestTileEntity::~ChestTileEntity() {
     if (pair) {
         pair->pair = 0;
+
+        pair->pairPending = true;
         pair->modCount++;
         pair = 0;
     }
@@ -213,9 +215,9 @@ bool ChestTileEntity::save(CompoundTag* tag) {
     tag->put("Items", items);
     tag->putBoolean("bonus", isBonusChest);
 
-    if (pair) {
-        tag->putInt("pairx", pair->x);
-        tag->putInt("pairz", pair->z);
+    if (pair || pairPending) {
+        tag->putInt("pairx", pairX);
+        tag->putInt("pairz", pairZ);
     }
     return true;
 }

@@ -26,7 +26,7 @@ ItemFrame::ItemFrame(Level* level, int xTile, int yTile, int zTile, int dir)
 int ItemFrame::getEntityTypeId() const { return EntityTypes::IdItemFrame; }
 
 bool ItemFrame::shouldRenderAtSqrDistance(float distance) {
-#if !defined(PLATFORM_PC) && !defined(PLATFORM_WII) && !defined(PLATFORM_PS2)
+#if !defined(PLATFORM_PC) && !defined(PLATFORM_WII) && !defined(PLATFORM_PS2) && !defined(PLATFORM_XBOX)
     extern float g_viewDist;
     if (g_viewDist > 24.0f && distance > 16.0f * 16.0f) return false;
 #endif

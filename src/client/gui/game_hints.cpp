@@ -994,8 +994,8 @@ void hintsCompletionSet(const char* hex) {
 #include "client/gui/screens/screen.h"
 #if defined(PLATFORM_ANDROID)
 #include "platform/android/android.h"
-#include "client/gui/screens/abstract_container_screen.h"
 #endif
+#include "client/gui/screens/abstract_container_screen.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/screens/control_scheme.h"
 #include "client/gui/screens/lce/lce_theme.h"
@@ -1011,13 +1011,24 @@ void hintsCompletionSet(const char* hex) {
 #include "world/level/chunk/chunk.h"
 #include "world/item/crafting/craft_groups.h"
 
-extern int g_southpaw;
 static_assert(ACT_DROP == 0x04000000u, "ACT_DROP_BIT mirrors control_scheme.h");
 static_assert(LCE_GROUP_STRUCTURE == 0 && LCE_GROUP_TOOL == 1, "GROUP_* mirror craft_groups.h");
 
+#if defined(PLATFORM_3DS)
+extern bool g_new3ds;
+#endif
 namespace {
 
+#if defined(SCHEME_STICK)
+}
+extern int g_wiiRemoteMap, g_wiiPad;
+namespace {
+bool remoteTwo() { return ::g_wiiRemoteMap && ::g_wiiPad >= 2; }
+#endif
 bool actionIcon(unsigned int logical, ButtonIcon* icon) {
+#if defined(SCHEME_STICK)
+    if (remoteTwo() && (logical == ACT_DROP || logical == BTN_SELECT)) return false;
+#endif
     ButtonHint bh;
     if (!hudHint(&bh, logical, "")) return false;
     *icon = bh.icon;
@@ -1065,6 +1076,18 @@ bool tokenIcon(char c, ButtonIcon* icon) {
 const char* tokenWord(char c);
 
 const char* buttonWord(unsigned int logical) {
+#if defined(SCHEME_STICK)
+    if (remoteTwo() && (logical == ACT_DROP || logical == BTN_UP)) return "C + 1";
+    if (remoteTwo() && logical == BTN_SELECT) return "C + HOME";
+#endif
+#if defined(PLATFORM_XBOX)
+    switch (controlSchemeButtonFor(logical)) {
+    case BTN_TRIANGLE: return "Y"; case BTN_CIRCLE: return "B";
+    case BTN_CROSS:    return "A"; case BTN_SQUARE: return "X";
+    case BTN_SELECT:   return "Back";
+    case BTN_L1:       return "White"; case BTN_R1: return "Black";
+    }
+#endif
     switch (controlSchemeButtonFor(logical)) {
     case BTN_LTRIGGER: return "L";        case BTN_RTRIGGER: return "R";
     case BTN_TRIANGLE: return "Triangle"; case BTN_CIRCLE:   return "Circle";
@@ -1205,9 +1228,9 @@ int expand(const char* from, char* text, char* measure, int n, int cap, Inline* 
 
             const bool look = *p == '\x18';
 #if defined(PLATFORM_3DS)
-            if (controlSchemeActive() == SCHEME_VITA) {
-                if (!look) { addInline(BTN_ICON_ANALOG, false, true); continue; }
-                const int w = snprintf(text + n, cap - n, " the stylus");
+            if (controlSchemeIsStylus(controlSchemeActive())) {
+                if (look == controlSchemeSwapped(controlSchemeActive())) { addInline(BTN_ICON_ANALOG, false, true); continue; }
+                const int w = snprintf(text + n, cap - n, g_new3ds ? " the C-Stick" : " the stylus");
                 memcpy(measure + n, text + n, w);
                 n += w;
                 continue;
@@ -1215,7 +1238,7 @@ int expand(const char* from, char* text, char* measure, int n, int cap, Inline* 
 #endif
             if (controlSchemeIsPadLayout()) {
                 addInline(look ? BTN_ICON_RSTICK : BTN_ICON_LSTICK, false, true);
-            } else if (look == (g_southpaw != 0)) {
+            } else if (look == controlSchemeSwapped(controlSchemeActive())) {
                 addInline(*p == '\x05' ? BTN_ICON_ANALOG_TILT : BTN_ICON_ANALOG, false, true);
             } else {
 
@@ -1327,9 +1350,17 @@ void hintsDraw(MenuState& s) {
     const char* title = s_shown.titleTile >= 0 ? getBlockName(s_shown.titleTile, s_shown.titleAux)
                                                : getString(s_shown.titleId);
 
+    extern bool g_tradingOpen;
+
+    const bool corner = UI_BIG && o && (o == &craftScreen() || (g_tradingOpen && o == &lceTradingScreen()) || o == &lceCreativeScreen());
     float X = HINT_POPUP_X;
     const float W = HINT_POPUP_W, PAD = 9.0f, ICON = 32.0f;
     float Y = hudPocket() ? 58.0f + floorf(g_hudBossShift) : 23.0f;
+    if (corner) {
+        int sx, sy;
+        g_renderer.UiSpare(&sx, &sy);
+        Y = 4.0f - sy;
+    } else if (UI_BIG && lcePointerScreenUp() && ((LceContainerScreen*)o)->narrow()) Y = ((LceContainerScreen*)o)->top();
 
     struct UiTopRight {
         explicit UiTopRight(bool on) {
@@ -1342,7 +1373,7 @@ void hintsDraw(MenuState& s) {
 #if defined(PLATFORM_ANDROID)
                  panelW <= 0.0f &&
 #endif
-                 (o == 0 || s_state == HINT_STATE_CRAFTING || s_state == HINT_STATE_CRAFTING_3X3 ||
+                 !corner && (o == 0 || s_state == HINT_STATE_CRAFTING || s_state == HINT_STATE_CRAFTING_3X3 ||
                  s_state == HINT_STATE_CREATIVE_INV));
     const float textW = W - 2.0f * PAD;
 

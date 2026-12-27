@@ -65,13 +65,14 @@ bool s_uiFill = false;
 // framebuffer (832x448), matching the Legacy Console / OptiCraft Heritage
 // anamorphic 16:9 UI at its default scale. In 4:3 the canvas is kept
 // aspect-correct: uniform 1.33x scale, centred vertically over the panorama.
+float s_uiK = 1;
 inline float uiScaleX() {
     const float kx = (float)FBW / (float)SW, ky = (float)FBH / (float)SH;
-    return s_wide ? kx : (kx < ky ? kx : ky);
+    return (s_wide ? kx : (kx < ky ? kx : ky)) * s_uiK;
 }
 inline float uiScaleY() {
     const float kx = (float)FBW / (float)SW, ky = (float)FBH / (float)SH;
-    return s_wide ? ky : (kx < ky ? kx : ky);
+    return (s_wide ? ky : (kx < ky ? kx : ky)) * s_uiK;
 }
 inline float uiOffX() { return 0.5f * ((float)FBW - (float)SW * uiScaleX()); }
 inline float uiOffY() { return 0.5f * ((float)FBH - (float)SH * uiScaleY()); }
@@ -2296,6 +2297,7 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     if (s_wideWanted != s_wide || s_progWanted != s_prog) setLayout(s_wideWanted, s_progWanted);
     s_uiShift[0] = s_uiShift[1] = 0;
     s_uiFill = false;
+    s_uiK = 1;
     if (s_groupBoxes.size() > 384)
         for (auto it = s_groupBoxes.begin(); it != s_groupBoxes.end();)
             it = s_frameId - it->second.used > 120 ? s_groupBoxes.erase(it) : std::next(it);
@@ -2703,5 +2705,6 @@ void* Renderer::FrameAllocPriority(int bytes) { return arenaAlloc(bytes); }
 void* Renderer::ListAlloc(int bytes) { return arenaAlloc(bytes); }
 unsigned int Renderer::FrameId() { return s_frameId; }
 void Renderer::UiSpare(int* x, int* y) { *x = VX0; *y = VY0; }
+void Renderer::UiScale(float k) { s_uiK = k; }
 void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
 void Renderer::UiFill(bool on) { s_uiFill = on; }

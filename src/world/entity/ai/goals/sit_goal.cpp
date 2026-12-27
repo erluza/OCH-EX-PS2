@@ -27,3 +27,5 @@ void SitGoal::start() {
 }
 
 void SitGoal::stop() { mob->setSitting(false); }
+
+void SitGoal::tick() { if (!mob->isSitting()) mob->setSitting(true); }

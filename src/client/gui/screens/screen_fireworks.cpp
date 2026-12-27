@@ -22,21 +22,27 @@ extern Level g_level;
 
 enum { S_GRID = 0, S_RESULT = 9, S_INV = 10, S_USE = 37, S_END = 46 };
 enum { G_GRID, G_RESULT, G_INV, G_USE };
-static const float CELL = 27.0f;
 #if defined(PLATFORM_3DS)
+static const float CELL = 27.0f;
 static const LceGrid kGrids[] = {
-    { S_GRID,   3, 3,  60.0f, 47.0f, CELL, true },
-    { S_RESULT, 1, 1, 220.0f, 70.0f, CTR_CELL, true },
+    { S_GRID,   3, 3,  60.0f, 47.0f, CELL, false },
+    { S_RESULT, 1, 1, 220.0f, 70.0f, CTR_CELL, false },
     { S_INV,    9, 3, CTR_BAR_X, 132.0f, CTR_CELL, false },
     { S_USE,    9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false },
 };
 #else
+UI_DIM(CELL, UI_BIG ? 18.0f : 22.0f);
 static const LceGrid kGrids[] = {
-    { S_GRID,   3, 3,  33.0f, 30.0f, CELL, true },
-    { S_RESULT, 1, 1, 157.0f, 54.0f, 33.0f, true },
+    { S_GRID,   3, 3,  40.0f, 37.0f, CELL, false },
+    { S_RESULT, 1, 1, 157.0f, 54.0f, 33.0f, false },
     { S_INV,    9, 3,  11.0f, 137.0f, 22.0f, false },
     { S_USE,    9, 1,  11.0f, 212.0f, 22.0f, false },
 };
+LARGE_GRIDS(kGridsLarge,
+    { S_GRID, 3, 3, 29.0f, 16.0f, 18.0f, false },
+    { S_RESULT, 1, 1, 119.0f, 30.0f, 26.0f, false },
+    { S_INV, 9, 3, 7.0f, 83.0f, 18.0f, false },
+    { S_USE, 9, 1, 7.0f, 141.0f, 18.0f, false });
 #endif
 
 static ItemInstance s_grid[9], s_result;
@@ -53,7 +59,7 @@ static bool quickMove(ContainerMenu& m, int s) {
 }
 
 struct FireworksScreen : LceContainerScreen {
-    FireworksScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 4, G_INV, G_USE, G_GRID) {}
+    FireworksScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 4, G_INV, G_USE, G_GRID) { LARGE(176.0f, 166.0f, kGridsLarge); }
 
     void initMenu(ContainerMenu& m) {
         m.count = 0;
@@ -125,7 +131,7 @@ struct FireworksScreen : LceContainerScreen {
         return;
 #endif
         textureBind(&s.guiAtlas);
-        spriteDraw(&s.guiAtlas, px0 + 120.0f, py0 + 63.0f, 22.0f, 15.0f, LA_ARROW_OFF, 0xFFFFFFFFu);
+        spriteDraw(&s.guiAtlas, px0 + (UI_BIG ? 90.0f : 120.0f), py0 + (UI_BIG ? 35.0f : 63.0f), 22.0f, 15.0f, LA_ARROW_OFF, 0xFFFFFFFFu);
     }
 };
 

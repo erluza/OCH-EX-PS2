@@ -54,27 +54,34 @@ static const LceGrid kGrids[] = {
     { INV_SLOT_START,  9, 3, 11.0f, 135.0f, 22.0f, false },
     { INV_USE_START,   9, 1, 11.0f, 212.0f, 22.0f, false },
 };
+LARGE_GRIDS(kGridsLarge,
+    { INV_ARMOR_START, 1, 4, 34.0f, 8.0f, 18.0f, false },
+    { INV_SLOT_START, 9, 3, 7.0f, 96.0f, 18.0f, false },
+    { INV_USE_START, 9, 1, 7.0f, 154.0f, 18.0f, false });
 #endif
 #if defined(PLATFORM_PS2)
 static const float CHAR_X = 78.0f * LCE_H_SX, CHAR_Y = 11.0f * LCE_H_SY;
 static const float CHAR_W = 53.0f * LCE_H_SX, CHAR_H = 72.0f * LCE_H_SY;
 static const float DOLL_SS = 30.0f * LCE_H_SY;
 #else
-static const float CHAR_X = 91.0f, CHAR_Y = 15.0f;
-static const float CHAR_W = 66.0f, CHAR_H = 88.0f;
-static const float DOLL_SS   = 34.0f;
+UI_DIM(CHAR_X, UI_BIG ? 60.0f : 91.0f);
+UI_DIM(CHAR_Y, UI_BIG ? 8.0f : 15.0f);
+UI_DIM(CHAR_W, UI_BIG ? 56.0f : 66.0f);
+UI_DIM(CHAR_H, UI_BIG ? 72.0f : 88.0f);
+
+UI_DIM(DOLL_SS, UI_BIG ? 28.0f : 34.0f);
 #endif
 static const float DOLL_FEET = 3.5f * 2.0f * K;
 static const float LOOK_DIST = 40.0f * K;
 
-static const float DOLL_EYE  = 28.0f / 16.0f * DOLL_SS;
+UI_DIM(DOLL_EYE, 28.0f / 16.0f * DOLL_SS);
 
 struct LceInventoryScreen : LceContainerScreen {
     LceInventoryScreen()
 #if defined(PLATFORM_PS2)
         : LceContainerScreen(184.0f * LCE_H_SX, 186.0f * LCE_H_SY, kGrids, 3, G_INV, G_USE, G_USE) {}
 #else
-        : LceContainerScreen(220.0f, 245.0f, kGrids, 3, G_INV, G_USE, G_USE) {}
+        : LceContainerScreen(220.0f, 245.0f, kGrids, 3, G_INV, G_USE, G_USE) { LARGE(176.0f, 179.0f, kGridsLarge); }
 #endif
 
     void initMenu(ContainerMenu& m) { inventoryMenuInit(m); }

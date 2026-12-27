@@ -95,20 +95,21 @@ bool s_pointerAsked = false, s_pointer = false;
 
 bool s_looking = false;
 float s_lookX = 0, s_lookY = 0, s_lastX = 0, s_lastY = 0;
+float s_walkX = 0, s_walkY = 0;
 
 float slack(float d) { return d > 1 ? d - 1 : d < -1 ? d + 1 : 0; }
 unsigned int gameTouch(bool down, bool edge, float x, float y) {
-    const unsigned int pause = controlSchemeActive() == SCHEME_VITA ? BTN_START : BTN_SELECT;
-    if (!down) { s_heldBtn = -1; s_looking = false; return 0; }
+    const unsigned int pause = controlSchemeIsStylus(controlSchemeActive()) ? BTN_START : BTN_SELECT;
+    if (!down) { s_heldBtn = -1; s_looking = false; s_walkX = s_walkY = 0; return 0; }
     if (!edge) {
         if (s_looking) {
 
             const float dx = slack(x - s_lastX), dy = slack(y - s_lastY);
-            s_lookX += dx; s_lookY += dy; s_lastX += dx; s_lastY += dy;
+            s_lookX += dx; s_lookY += dy; s_walkX += dx; s_walkY += dy; s_lastX += dx; s_lastY += dy;
         }
         return s_heldBtn == TAP_PAUSE ? pause : 0;
     }
-    s_looking = false; s_lookX = s_lookY = 0; s_lastX = x; s_lastY = y;
+    s_looking = false; s_lookX = s_lookY = s_walkX = s_walkY = 0; s_lastX = x; s_lastY = y;
     if (y < BAR_Y + SLOT + 4) {
         const int i = (int)((x - BAR_X) / SLOT);
         if (i >= 0 && i < HOTBAR_SLOTS && g_level.player && g_level.player->inventory) g_level.player->inventory->selected = i;
@@ -269,6 +270,15 @@ void ctrGameLook(float* x, float* y) {
     *x = rest ? s_lookX : s_lookX * k; *y = rest ? s_lookY : s_lookY * k;
     s_lookX -= *x; s_lookY -= *y;
 }
+
+bool ctrGameWalk(unsigned char* x, unsigned char* y) {
+    const float END = 40, far = sqrtf(s_walkX * s_walkX + s_walkY * s_walkY);
+    s_lookX = s_lookY = 0;
+    if (!s_looking || far < 4) return false;
+    if (far > END) { s_walkX *= END / far; s_walkY *= END / far; }
+    *x = (unsigned char)(128 + s_walkX * 127 / END); *y = (unsigned char)(128 + s_walkY * 127 / END);
+    return true;
+}
 bool ctrPlaying() { return s_playing; }
 bool ctrMenuJump() { return s_jump; }
 bool ctrTapped() { return s_tapped; }
@@ -316,7 +326,7 @@ unsigned int ctrTouchFrame(bool down, int px, int py, bool keys) {
         s_press = false; s_tx = -1;
         return s_out = gameTouch(down, edge, (float)px, (float)py);
     }
-    s_heldBtn = -1; s_acts = 0; s_looking = false; s_lookX = s_lookY = 0;
+    s_heldBtn = -1; s_acts = 0; s_looking = false; s_lookX = s_lookY = s_walkX = s_walkY = 0;
     if (down) {
         const float x = (px - s_menu.x) / s_menu.k, y = (py - s_menu.y) / s_menu.k;
         s_moved = edge || x != s_mx || y != s_my;

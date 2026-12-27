@@ -679,7 +679,7 @@ static bool coversFrame(void) {
     return s_built && s_pieces.valid && !s_set[s_live].pieceFull;
 }
 
-#if defined(PLATFORM_PS2) || defined(PLATFORM_PC) || defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_PS2) || defined(PLATFORM_PC) || defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 static const bool PATCH_ON = false;
 #else
 static const bool PATCH_ON = true;
@@ -688,7 +688,7 @@ static const bool PATCH_ON = true;
 void nearPatchReserve(void) { if (PATCH_ON) allocAll(); }
 
 void nearPatchSplitParams(float* minEdge, float* safePerEdge) {
-#if defined(PLATFORM_PC) || defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_PC) || defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     *minEdge = 1e30f; *safePerEdge = -1e30f;
     return;
 #endif

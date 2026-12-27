@@ -65,7 +65,7 @@ static const float WALK_FULL = 20000.0f / 32767.0f, LOOK_FULL = 0.85f;
 
 void LocalPlayer::stickFrame(unsigned char lx, unsigned char ly, unsigned char rx, unsigned char ry, float ticks) {
     if (!g_looseSticks) return;
-    const bool swapped = g_southpaw && southpawApplies();
+    const bool swapped = controlSchemeSwapped(controlSchemeActive());
     const unsigned char h = swapped ? lx : rx, v = swapped ? ly : ry, walk = swapped ? ry : ly;
     if (stickAxis((128 - (int)walk) / 127.0f, WALK_FULL) == 0.0f) stickLetGo = true;
     if (sleeping || (!h && !v)) return;
@@ -218,7 +218,7 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
         }
     }
 
-    const bool swapped = g_southpaw && southpawApplies();
+    const bool swapped = controlSchemeSwapped(controlSchemeActive());
     const float aFull = swapped ? LOOK_FULL : WALK_FULL, bFull = swapped ? WALK_FULL : LOOK_FULL;
     const float aH = stickAxis(((int)lx - 128) / 127.0f, aFull), aV = stickAxis((128 - (int)ly) / 127.0f, aFull);
 

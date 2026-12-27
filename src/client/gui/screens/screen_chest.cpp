@@ -30,24 +30,40 @@ static const LceGrid kSmall[] = {
     { 27, 9, 3, 10.0f, 112.0f, 22.0f, false },
     { 54, 9, 1, 10.0f, 188.0f, 22.0f, false },
 };
+LARGE_GRIDS(kSmallLarge,
+    { 0, 9, 3, 7.0f, 17.0f, 18.0f, false },
+    { 27, 9, 3, 7.0f, 85.0f, 18.0f, false },
+    { 54, 9, 1, 7.0f, 143.0f, 18.0f, false });
 
 static const LceGrid kLarge[] = {
     {  0, 9, 6, 9.0f,  21.0f, 18.0f, false },
     { 54, 9, 3, 9.0f, 153.0f, 18.0f, false },
     { 81, 9, 1, 9.0f, 213.0f, 18.0f, false },
 };
+LARGE_GRIDS(kLargeLarge,
+    { 0, 9, 6, 7.0f, 15.0f, 18.0f, false },
+    { 54, 9, 3, 7.0f, 125.0f, 18.0f, false },
+    { 81, 9, 1, 7.0f, 182.0f, 18.0f, false });
 
 static const LceGrid kTrap[] = {
     {  0, 3, 3, 77.0f,  30.0f, 22.0f, false },
     {  9, 9, 3, 11.0f, 129.0f, 22.0f, false },
     { 36, 9, 1, 11.0f, 203.0f, 22.0f, false },
 };
+LARGE_GRIDS(kTrapLarge,
+    { 0, 3, 3, 61.0f, 16.0f, 18.0f, false },
+    { 9, 9, 3, 7.0f, 83.0f, 18.0f, false },
+    { 36, 9, 1, 7.0f, 141.0f, 18.0f, false });
 
 static const LceGrid kHopper[] = {
     {  0, 5, 1, 55.0f,  30.0f, 22.0f, false },
     {  5, 9, 3, 11.0f,  85.0f, 22.0f, false },
     { 32, 9, 1, 11.0f, 159.0f, 22.0f, false },
 };
+LARGE_GRIDS(kHopperLarge,
+    { 0, 5, 1, 43.0f, 19.0f, 18.0f, false },
+    { 5, 9, 3, 7.0f, 50.0f, 18.0f, false },
+    { 32, 9, 1, 7.0f, 108.0f, 18.0f, false });
 #endif
 
 static Container* s_container = nullptr;
@@ -126,7 +142,7 @@ struct LceChestScreen : LceContainerScreen {
 
         if (size <= 9) drawGridLabel(s, G_CHEST, s_title.c_str());
         else           drawTitle(s, s_title.c_str());
-        drawGridLabel(s, G_INV, "Inventory");
+        if (!UI_BIG || size != 54) drawGridLabel(s, G_INV, "Inventory");
     }
 #endif
 };
@@ -135,6 +151,16 @@ static LceChestScreen s_small(kSmall, 218.0f, 220.0f, 27);
 static LceChestScreen s_large(kLarge, 180.0f, 239.0f, 54);
 static LceChestScreen s_trap(kTrap, 220.0f, 237.0f, 9);
 static LceChestScreen s_hopper(kHopper, 220.0f, 193.0f, 5);
+#if defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
+static const struct ChestsLarge {
+    ChestsLarge() {
+        s_small.large(176.0f, 168.0f, kSmallLarge);
+        s_large.large(176.0f, 206.0f, kLargeLarge);
+        s_trap.large(176.0f, 166.0f, kTrapLarge);
+        s_hopper.large(176.0f, 133.0f, kHopperLarge);
+    }
+} s_chestsLarge;
+#endif
 
 static LceChestScreen& active() {
     return s_size == 54 ? s_large : s_size == 9 ? s_trap : s_size == 5 ? s_hopper : s_small;

@@ -1,6 +1,7 @@
 #include "render/render_manager.h"
 #include "client/gui/screens/abstract_container_screen.h"
 #include "client/gui/screens/screen.h"
+#include "platform/dialog.h"
 #include "client/gui/screens/panorama.h"
 #include "client/player/player.h"
 #include "client/gui/hud.h"
@@ -64,6 +65,13 @@ bool lceWorldBehindUp() {
     return lcePointerScreenUp() || (g_craftOpen && overlayScreen() == &craftScreen()) ||
            (g_tradingOpen && overlayScreen() == &lceTradingScreen());
 }
+
+#if defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
+bool g_guiLarge = true, g_uiBig = false, g_uiBigNow = false;
+
+void guiLargeUpdate() { g_uiBig = g_guiLarge && lceWorldBehindUp() && keyboardStatus() == KEYBOARD_CLOSED; }
+void guiLargeDraw(bool on) { g_uiBigNow = on && g_uiBig; g_renderer.UiScale(g_uiBigNow ? 2.0f : 1.0f); }
+#endif
 
 Screen* overlayScreen() {
 

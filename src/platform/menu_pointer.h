@@ -69,6 +69,9 @@ void menuMouse(const Widget* w, int n, bool leftDown, bool leftEdge, bool rightE
 }
 
 void inputPcWidget(float x, float y, float w, float h, bool focused, int kind, float value) {
+#if defined(PLATFORM_TV)
+    if (g_uiBigNow) { x = 240 + (x - 240) * 2; y = 136 + (y - 136) * 2; w *= 2; h *= 2; }
+#endif
     int& n = s_drawnN[s_cur];
     if (n < 128) s_drawn[s_cur][n++] = { x, y - s_cutUp, w, h, focused, kind, value, s_cutT, s_cutB };
 }

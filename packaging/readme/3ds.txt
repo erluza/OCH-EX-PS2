@@ -1,4 +1,4 @@
-MINECRAFT: OLD-GEN EDITION - NINTENDO 3DS        *** WORK IN PROGRESS ***
+MINECRAFT: OLD-GEN EDITION - NINTENDO 3DS
 
 The .cia next to this zip is the same game as a title on the HOME menu: install it
 with FBI and skip the steps below. Worlds are in 3ds/mcoldgen/saves on the SD card

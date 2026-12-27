@@ -117,8 +117,12 @@ static bool g_heapOk = true;
 static bool g_heapSoftOk = true;
 static void meshHeapReserveProbe() {
 
+#if defined(PLATFORM_XBOX)
+    const int HARD = 16, SOFT = 16;
+#else
     const int HARD = g_lowMemHeap ? 16 : 64;
     const int SOFT = g_lowMemHeap ? 16 : 96;
+#endif
     void* p[96];
     int got = 0;
     while (got < SOFT && (p[got] = malloc(64u * 1024u)) != 0) got++;
@@ -222,7 +226,7 @@ static void buildSectionInto(ChunkMesh* c, ChunkSection* s, const World* w, int 
             profBegin(PROF_MPACK);
 
             bool ok = true;
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
             void chunkFacingSort(ChunkFacing* f, DrawVertex* v, int triVerts);
             ChunkFacing face[3];
@@ -239,7 +243,7 @@ static void buildSectionInto(ChunkMesh* c, ChunkSection* s, const World* w, int 
                 s->noMipLavaStart = n3 ? nLava : 0;
                 s->noMipPlantStart = n3 ? nPlant : 0;
             }
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
             if (ok) memcpy(s->face, face, sizeof face);
             else memset(s->face, 0, sizeof face);
 #endif
@@ -305,7 +309,7 @@ void chunkBuildSection(ChunkMesh* c, const World* w, int si) {
     buildSectionInto(c, &c->sec[si], w, si);
 }
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
 namespace {
 struct MeshJob {

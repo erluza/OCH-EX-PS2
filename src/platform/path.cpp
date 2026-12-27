@@ -2,7 +2,7 @@
 #include "platform/platform.h"
 
 #include <sys/stat.h>
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 #include <unistd.h>
 #endif
 #if defined(PLATFORM_GC)
@@ -15,6 +15,9 @@
 #include <cstdio>
 #include <cstring>
 
+#if defined(PLATFORM_XBOX)
+#define XBOX_SAVES "E:/UDATA/4d434f47/"
+#endif
 #if defined(PLATFORM_3DS)
 #define CTR_SD "sdmc:/3ds/mcoldgen/"
 static char g_base[256] = CTR_SD;
@@ -31,6 +34,13 @@ void pathInit(const char* argv0) {
 
     (void)argv0;
     strcpy(g_base, "./");
+    return;
+#endif
+#if defined(PLATFORM_XBOX)
+    (void)argv0;
+    strcpy(g_base, "D:/");
+    mkdir("E:/UDATA", 0777);
+    mkdir(XBOX_SAVES, 0777);
     return;
 #endif
 #if defined(PLATFORM_GC)
@@ -87,6 +97,12 @@ char g_userBase[256] = "./";
 
 const char* assetPath(const char* rel) {
     static char buf[320];
+#if defined(PLATFORM_XBOX)
+    if (!strncmp(rel, "data/texturepacks", 17) || !strncmp(rel, "data/skinpacks", 14)) {
+        snprintf(buf, sizeof(buf), XBOX_SAVES "%s", rel + 5);
+        if (access(buf, F_OK) == 0) return buf;
+    }
+#endif
 #if defined(PLATFORM_ANDROID)
     if (!strncmp(rel, "data/texturepacks", 17) || !strncmp(rel, "data/skinpacks", 14)) {
         snprintf(buf, sizeof(buf), "%s%s", g_userBase, rel + 5);
@@ -108,6 +124,11 @@ const char* assetPath(const char* rel) {
 }
 
 const char* savePath(const char* rel) {
+#if defined(PLATFORM_XBOX)
+    static char xb[320];
+    snprintf(xb, sizeof(xb), XBOX_SAVES "%s", rel);
+    return xb;
+#endif
 #if defined(PLATFORM_GC)
     static char buf[320];
     snprintf(buf, sizeof(buf), "%s%s", gcSaveBase(), rel);

@@ -42,8 +42,12 @@ static const LceGrid kGrids[] = {
     { NAME_SLOT,      1, 1, NAME_X, NAME_Y, NAME_H, false, true },
 };
 #else
-static const float SLOT_Y = 80.0f * K, SLOT_CELL = 32.0f * K;
-static const float NAME_X = 78.0f * K, NAME_Y = 38.0f * K, NAME_W = 152.0f * K, NAME_H = 25.0f * K;
+UI_DIM(SLOT_Y, UI_BIG ? 46.0f : 80.0f * K);
+UI_DIM(SLOT_CELL, UI_BIG ? 18.0f : 32.0f * K);
+UI_DIM(NAME_X, UI_BIG ? 59.0f : 78.0f * K);
+UI_DIM(NAME_Y, UI_BIG ? 20.0f : 38.0f * K);
+UI_DIM(NAME_W, UI_BIG ? 109.0f : 152.0f * K);
+UI_DIM(NAME_H, UI_BIG ? 16.0f : 25.0f * K);
 static const LceGrid kGrids[] = {
     { REP_INPUT,      1, 1,  21.0f * K, SLOT_Y, SLOT_CELL, true },
     { REP_ADDITIONAL, 1, 1, 104.0f * K, SLOT_Y, SLOT_CELL, true },
@@ -52,6 +56,13 @@ static const LceGrid kGrids[] = {
     { REP_USE_START,  9, 1,  11.0f, 212.0f, 22.0f, false },
     { NAME_SLOT,      1, 1,  NAME_X, NAME_Y, NAME_H, false, true },
 };
+LARGE_GRIDS(kGridsLarge,
+    { REP_INPUT, 1, 1, 26.0f, 46.0f, 18.0f, true },
+    { REP_ADDITIONAL, 1, 1, 75.0f, 46.0f, 18.0f, true },
+    { REP_RESULT, 1, 1, 133.0f, 46.0f, 18.0f, true },
+    { REP_SLOT_START, 9, 3, 7.0f, 83.0f, 18.0f, false },
+    { REP_USE_START, 9, 1, 7.0f, 141.0f, 18.0f, false },
+    { NAME_SLOT, 1, 1, 59.0f, 20.0f, 16.0f, false, true });
 #endif
 enum { ANVIL_SCENE_RESULT_SLOT_UP_OFFSET = 5, ANVIL_SCENE_RESULT_SLOT_DOWN_OFFSET = 5,
        ANVIL_SCENE_ITEM1_SLOT_UP_OFFSET = 3, ANVIL_SCENE_ITEM1_SLOT_DOWN_OFFSET = 3,
@@ -96,7 +107,7 @@ void anvilOskDone(const unsigned short* text) {
 }
 
 struct LceAnvilScreen : LceContainerScreen {
-    LceAnvilScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 6, G_INV, G_USE, G_USE) {}
+    LceAnvilScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 6, G_INV, G_USE, G_USE) { LARGE(176.0f, 166.0f, kGridsLarge); }
 
     void initMenu(ContainerMenu& m) {
         repairMenuInit(m);
@@ -249,7 +260,7 @@ struct LceAnvilScreen : LceContainerScreen {
 #if defined(PLATFORM_3DS)
         title = getString(IDS_REPAIR_AND_NAME);
 #else
-        lceDrawLabel(s, px0 + 76.0f * K, py0 + LCE_TITLE_Y, 156.0f * K, 8.0f, getString(IDS_REPAIR_AND_NAME), LCE_ALIGN_CENTRE);
+        lceDrawLabel(s, px0 + (UI_BIG ? 59.0f : 76.0f * K), py0 + LCE_TITLE_Y, UI_BIG ? 109.0f : 156.0f * K, 8.0f, getString(IDS_REPAIR_AND_NAME), LCE_ALIGN_CENTRE);
 #endif
         drawGridLabel(s, G_INV, "Inventory");
         const float nx = floorf(px0 + NAME_X), ny = floorf(py0 + NAME_Y);
@@ -287,25 +298,25 @@ struct LceAnvilScreen : LceContainerScreen {
         }
 #else
 
-        const float ax = floorf(px0 + (146.0f + 16.0f) * K - 16.0f), ay = floorf(py0 + SLOT_Y + SLOT_CELL / 2 - 16.0f);
+        const float ax = floorf(px0 + (UI_BIG ? 113.0f : (146.0f + 16.0f) * K) - 16.0f), ay = floorf(py0 + SLOT_Y + SLOT_CELL / 2 - 16.0f);
         textureBind(&s.guiAtlas);
         {
 
             int spX, spY;
             g_renderer.UiSpare(&spX, &spY);
-            if (spX > 0) spriteDraw(&s.guiAtlas, floorf(ax + 5.5f), ay + 9.0f, 22.0f, 15.0f, LA_ARROW_OFF, 0xFFFFFFFFu);
+            if (UI_BIG || spX > 0) spriteDraw(&s.guiAtlas, floorf(ax + 5.5f), ay + 9.0f, 22.0f, 15.0f, LA_ARROW_OFF, 0xFFFFFFFFu);
             else         spriteDraw(&s.guiAtlas, ax, ay + 5.0f, 33.0f, 22.0f, LA_ARROW_OFF, 0xFFFFFFFFu);
         }
         {
 
-            spriteDraw(&s.guiAtlas, floorf(px0 + 13.0f), floorf(py0 + 10.0f), 45, 45, LA_ANVIL_HAMMER, 0xFFFFFFFFu);
+            spriteDraw(&s.guiAtlas, floorf(px0 + (UI_BIG ? 16.0f : 13.0f)), floorf(py0 + (UI_BIG ? 8.0f : 10.0f)), UI_BIG ? 30 : 45, UI_BIG ? 30 : 45, LA_ANVIL_HAMMER, 0xFFFFFFFFu);
 
-            spriteDraw(&s.guiAtlas, floorf(px0 + (68.0f + 12.5f) * K - 5), floorf(py0 + (84.0f + 12.5f) * K - 5),
+            spriteDraw(&s.guiAtlas, UI_BIG ? px0 + 54 : floorf(px0 + (68.0f + 12.5f) * K - 5), UI_BIG ? py0 + 50 : floorf(py0 + (84.0f + 12.5f) * K - 5),
                        10, 10, LA_ANVIL_PLUS, 0xFFFFFFFFu);
 
             const bool cross = (!s_input.isNull() || !s_addition.isNull()) && s_menu.result.isNull();
             if (cross)
-                spriteDraw(&s.guiAtlas, ax + 16 - 15, ay + 16 - 15, 30, 30, LA_ANVIL_CROSS, 0xFFFFFFFFu);
+                spriteDraw(&s.guiAtlas, ax + 16 - (UI_BIG ? 7 : 15), ay + 16 - (UI_BIG ? 7 : 15), UI_BIG ? 15 : 30, UI_BIG ? 15 : 30, LA_ANVIL_CROSS, 0xFFFFFFFFu);
         }
 #endif
 
@@ -325,7 +336,7 @@ struct LceAnvilScreen : LceContainerScreen {
 #if defined(PLATFORM_3DS)
                 const float lx = px0 + 283 - fontTextWidth(&s.font, label), ly = py0 + 119;
 #else
-                const float lx = floorf(px0 + (70.0f + 175.0f) * K - fontTextWidth(&s.font, label)), ly = floorf(py0 + 118.0f * K + 2);
+                const float lx = floorf(px0 + (UI_BIG ? 168.0f : (70.0f + 175.0f) * K) - fontTextWidth(&s.font, label)), ly = floorf(py0 + (UI_BIG ? 67.0f : 118.0f * K + 2));
 #endif
                 fontDrawTextShadow(&s.font, lx, ly, label,
                                    abgr(canAfford ? 0x80FF20 : 0xFF6060), 1.0f);

@@ -29,6 +29,9 @@ const int VX0 = (FBW - SW) / 2, VY0 = (FBH - SH) / 2;
 float s_aspectK = (480.0f / 272.0f) / (4.0f / 3.0f);
 int s_uiShift[2] = { 0, 0 };
 bool s_uiFill = false;
+float s_uiK = 1;
+#define UI_OX ((FBW - SW * s_uiK) * 0.5f + s_uiShift[0] * s_uiK)
+#define UI_OY ((FBH - SH * s_uiK) * 0.5f + s_uiShift[1] * s_uiK)
 
 #if defined(PLATFORM_GC)
 alignas(32) unsigned char s_fifo[256 * 1024];
@@ -509,7 +512,7 @@ void drawStream(Renderer::ePrimitiveType prim, int count, const unsigned char* d
             for (int q = 0; q < quads; q++, i += 2) {
                 fetch(L, data + (size_t)i * L.stride, a);
                 fetch(L, data + (size_t)(i + 1) * L.stride, b);
-                if (fullRect) { a.x = (float)(-VX0 - s_uiShift[0]); a.y = (float)(-VY0 - s_uiShift[1]); b.x = a.x + FBW; b.y = a.y + FBH; }
+                if (fullRect) { a.x = -UI_OX / s_uiK; a.y = -UI_OY / s_uiK; b.x = a.x + FBW / s_uiK; b.y = a.y + FBH / s_uiK; }
                 DecVtx c = b;
                 c.x = a.x; c.y = a.y; c.u = a.u; c.v = a.v; emit(c, lit);
                 c = b; c.y = a.y; c.v = a.v; emit(c, lit);
@@ -610,7 +613,7 @@ void applyMatrices(bool through, bool lit, bool chunk, bool fogOn) {
     Mtx mv;
     memset(pm, 0, sizeof pm);
     if (through) {
-        float sx = 1, sy = 1, ox = (float)(VX0 + s_uiShift[0]), oy = (float)(VY0 + s_uiShift[1]);
+        float sx = s_uiK, sy = s_uiK, ox = UI_OX, oy = UI_OY;
         if (s_uiFill) {
             sx = sy = (float)FBW / SW > (float)FBH / SH ? (float)FBW / SW : (float)FBH / SH;
             ox = (FBW - SW * sx) * 0.5f; oy = (FBH - SH * sy) * 0.5f;
@@ -641,7 +644,7 @@ void applyMatrices(bool through, bool lit, bool chunk, bool fogOn) {
     GX_LoadProjectionMtx(pm, persp ? GX_PERSPECTIVE : GX_ORTHOGRAPHIC);
     const float zn = 1 - (Z_NEAR + s_depthBias) / 65535.0f, zf = 1 - (Z_FAR + s_depthBias) / 65535.0f;
     if (persp) GX_SetViewport(0, 0, FBW, FBH, zn, zf);
-    else GX_SetViewport(VX0 + s_uiShift[0], VY0 + s_uiShift[1], SW, SH, zn, zf);
+    else GX_SetViewport(UI_OX, UI_OY, SW * s_uiK, SH * s_uiK, zn, zf);
 
     mul(view, rest, top(Renderer::MATRIX_MODE_VIEW));
     loadModel(view, lit, chunk);
@@ -771,7 +774,7 @@ void drawState(DrawState& k, bool lit, bool through, bool chunk, bool sprites, b
     k.ambient = s_ambient; k.fogColour = s_fogColour; k.fixSrc = s_fixSrc; k.fixDst = s_fixDst; k.env = s_envColour;
     k.alphaFunc = s_alphaFunc; k.alphaRef = s_alphaRef; k.depthFunc = s_depthFunc; k.depthBias = s_depthBias;
     k.blendSrc = s_blendSrc; k.blendDst = s_blendDst; k.texFunc = s_texFunc; k.texProj = s_texProj;
-    k.minF = s_minFilter; k.magF = s_magFilter; k.shift[0] = s_uiShift[0]; k.shift[1] = s_uiShift[1];
+    k.minF = s_minFilter; k.magF = s_magFilter; k.shift[0] = s_uiShift[0] + (int)s_uiK * 4096; k.shift[1] = s_uiShift[1];
     const bool on[] = { s_blend, s_texEnable, lit, s_fog, s_cull, s_frontCCW, s_alphaTest, s_depthTest, s_depthWrite,
                         s_texAlpha, s_clamp, s_lodConst, s_light[0], s_light[1], s_light[2], s_light[3],
                         through, chunk, sprites, s_uiFill, inPlace };
@@ -853,6 +856,17 @@ void renderGxFacing(const ChunkFacing* f) { s_facing = f; }
 void renderGxTexelsWritten(const void* px, int x, int y, int w, int h) {
     if (!px) return;
     for (GxTex& t : s_texCache) {
+
+        if (px == t.src.px[0] && gxFormat(t.src.fmt) == GX_TF_RGBA8) {
+            static unsigned int count = 0;
+            count++;
+            const int step = levelBytes(t.src.w[0], t.src.h[0], GX_TF_RGBA8) / 1024 * 8;
+            for (int i = 0; i < 8 && step >= 8; i++) {
+                unsigned char& red = t.data[i / 4 * step + i % 4 * 2 + 1];
+                red = (red & ~1) | (count >> i & 1);
+            }
+            if (step >= 8) { DCStoreRange(t.data, 32); DCStoreRange(t.data + (step & ~31), 32); }
+        }
         unsigned char* d = t.data;
         for (int l = 0; l <= t.src.levels; l++) {
             if (t.src.px[l] == px && !(t.dirty && t.y0[l] < t.y1[l])) {
@@ -1173,7 +1187,7 @@ void Renderer::StateSetTextureMatrix(const float* m16) { memcpy(s_texMatrix, m16
 void Renderer::StateSetTextureEnvColour(unsigned int abgr) { s_envColour = abgr; }
 void Renderer::StateSetScissor(int x, int y, int w, int h) {
     if (x <= 0 && y <= 0 && x + w >= SW && y + h >= SH) { GX_SetScissor(0, 0, FBW, FBH); return; }
-    int x0 = VX0 + s_uiShift[0] + x, y0 = VY0 + s_uiShift[1] + y, x1 = x0 + w, y1 = y0 + h;
+    int x0 = (int)(UI_OX + x * s_uiK), y0 = (int)(UI_OY + y * s_uiK), x1 = (int)(x0 + w * s_uiK), y1 = (int)(y0 + h * s_uiK);
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 > FBW) x1 = FBW;
@@ -1187,7 +1201,7 @@ void Renderer::Clear(int flags) {
     if (!(flags & (CLEAR_COLOUR | CLEAR_DEPTH))) return;
     const int shift[2] = { s_uiShift[0], s_uiShift[1] };
     s_uiShift[0] = s_uiShift[1] = 0;
-    applyMatrices(true, false, false, false);
+    const float wasK = s_uiK; s_uiK = 1; applyMatrices(true, false, false, false); s_uiK = wasK;
     s_uiShift[0] = shift[0]; s_uiShift[1] = shift[1];
     applyChannels(false, false);
     applyTexGen(false, true);
@@ -1257,6 +1271,7 @@ void* Renderer::FrameAlloc(int bytes) { return arenaAlloc(bytes); }
 void* Renderer::FrameAllocPriority(int bytes) { return arenaAlloc(bytes); }
 void* Renderer::ListAlloc(int bytes) { return arenaAlloc(bytes); }
 unsigned int Renderer::FrameId() { return s_frameId; }
-void Renderer::UiSpare(int* x, int* y) { *x = VX0 - s_margin; *y = VY0 - s_margin; }
+void Renderer::UiSpare(int* x, int* y) { *x = (int)((FBW / s_uiK - SW) / 2) - (int)(s_margin / s_uiK); *y = (int)((FBH / s_uiK - SH) / 2) - (int)(s_margin / s_uiK); }
+void Renderer::UiScale(float k) { s_uiK = k; }
 void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
 void Renderer::UiFill(bool on) { s_uiFill = on; }

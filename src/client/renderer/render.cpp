@@ -1108,7 +1108,7 @@ void cloudFreeMesh(void) {
 static void overlayDraw(const Texture* tex, float u, float v, float uw, float vh, unsigned int color) {
     int sx, sy;
     g_renderer.UiSpare(&sx, &sy);
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     extern int renderGxMargins();
     sx += renderGxMargins(); sy += renderGxMargins();
 #endif
@@ -2311,7 +2311,8 @@ void gameRender(MenuState& s) {
         renderSunOrMoon(a, true,  px0, py0, pz0);
         renderSunOrMoon(a, false, px0, py0, pz0);
         renderStars(a, px0, py0, pz0);
-        if (!eyeSubmerged) renderSkyVoid(px0, py0, pz0);
+
+        if (!eyeSubmerged) renderSkyVoid(px0, g_camY, pz0);
         }
         g_renderer.MatrixMode(Renderer::MATRIX_MODE_PROJECTION);
         g_renderer.MatrixPop();

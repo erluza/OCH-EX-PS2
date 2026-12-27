@@ -66,7 +66,7 @@ const Row kRows[] = {
     { LCE_SET_GRAPHICS, "Gamma",                 "Gamma" },
 #endif
 #endif
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     { LCE_SET_GRAPHICS, "Deflicker",             "Deflicker" },
     { LCE_SET_GRAPHICS, "Fit HUD to TV",         "Fit HUD to TV" },
 #endif
@@ -103,6 +103,8 @@ const Row kRows[] = {
     { LCE_SET_UI,       "Block Outline",         "Block Outline" },
 #if defined(PLATFORM_ANDROID)
     { LCE_SET_UI,       "Pocket HUD",            "Pocket HUD" },
+#endif
+#if defined(PLATFORM_ANDROID) || (defined(PLATFORM_TV) && !defined(PLATFORM_PS2))
     { LCE_SET_UI,       "GUI Size",              "GUI Size" },
 #endif
 #if !defined(PLATFORM_3DS)

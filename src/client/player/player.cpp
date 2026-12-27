@@ -506,7 +506,7 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
         return;
     }
 
-    const bool lceMap = controlSchemeIsPad(controlSchemeActive()) || controlSchemeActive() == SCHEME_VITA;
+    const bool lceMap = controlSchemeIsPad(controlSchemeActive()) || controlSchemeIsStylus(controlSchemeActive());
     bool openPause = false;
     {
         static bool s_selectDown = false;
@@ -565,7 +565,8 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
         extern int g_invertY;
         const float TURN = 3.5f;
         float x, y;
-        ctrGameLook(&x, &y);
+        if (controlSchemeActive() == SCHEME_LEFTY) { x = y = 0; ctrGameWalk(&pad.rx, &pad.ry); }
+        else ctrGameLook(&x, &y);
         if (x || y) g_level.player->turn(x * TURN * g_sensitivity, (g_invertY ? -y : y) * TURN * g_sensitivity);
     }
 #endif

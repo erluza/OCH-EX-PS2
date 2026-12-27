@@ -12,6 +12,7 @@ public:
     virtual bool canUse();
     virtual void start();
     virtual void stop();
+    virtual void tick();
     void wantToSit(bool v) { _wantToSit = v; }
     bool wantsToSit() const { return _wantToSit; }
 private:

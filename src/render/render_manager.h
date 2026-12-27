@@ -130,7 +130,7 @@ public:
 
 #if defined(PLATFORM_PC)
     static const int OVERLAY_DEPTH_BIAS = 4;
-#elif defined(PLATFORM_WII)
+#elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     static const int OVERLAY_DEPTH_BIAS = 24;
 #else
     static const int OVERLAY_DEPTH_BIAS = 80;
@@ -185,6 +185,9 @@ public:
     unsigned int FrameId();
 
     void UiSpare(int* x, int* y);
+#if defined(PLATFORM_TV)
+    void UiScale(float k);
+#endif
     void UiShift(int dx, int dy);
 
     void UiFill(bool on);

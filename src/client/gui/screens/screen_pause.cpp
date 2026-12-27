@@ -102,7 +102,7 @@ void PauseScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int )
     if (pressed & BTN_DOWN) g_pauseSel = (g_pauseSel + 1) % PAUSE_BUTTONS;
     if (g_pauseSel != selBefore) uiSound(UI_SFX_FOCUS);
 
-    const bool lceMap = controlSchemeIsPad(controlSchemeActive()) || controlSchemeActive() == SCHEME_VITA;
+    const bool lceMap = controlSchemeIsPad(controlSchemeActive()) || controlSchemeIsStylus(controlSchemeActive());
     if (pressed & (BTN_CIRCLE | (lceMap ? BTN_START : BTN_SELECT))) {
         uiSound(UI_SFX_BACK);
         g_paused = false;

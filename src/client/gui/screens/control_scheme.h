@@ -12,6 +12,18 @@
 
 #define SCHEME_PAD2     5
 #define SCHEME_PAD3     6
+#if defined(PLATFORM_3DS)
+#define SCHEME_LEFTY    1
+
+static inline bool controlSchemeIsStylus(int s) { return s == SCHEME_VITA || s == 1 || s == 2; }
+#else
+static inline bool controlSchemeIsStylus(int s) { return s == SCHEME_VITA; }
+#endif
+#if defined(PLATFORM_WII) && !defined(PLATFORM_GC)
+
+#define SCHEME_STICK    7
+#define SCHEME_STICK_L  8
+#endif
 static inline bool controlSchemeIsPad(int s) { return s == SCHEME_DS3 || s == SCHEME_PAD2 || s == SCHEME_PAD3; }
 
 int controlSchemeListed(const int** list);
@@ -30,7 +42,8 @@ bool controlSchemeAvailable(int scheme);
 bool controlSchemeSelectable(int scheme);
 
 bool controlSchemeIsPadLayout();
-bool southpawApplies();
+bool controlSchemeSwapped(int scheme);
+bool southpawApplies(int scheme);
 
 unsigned int controlSchemeMenuAlias(unsigned int buttons);
 

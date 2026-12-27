@@ -104,7 +104,7 @@ static float bookY() { return 26; }
 
 static const float KEY_X = CTR_X0 + 10, KEY_W = 300, KEY_H = 42, KEY_STEP = 48, KEY_Y = CTR_Y0 + 12, TURN_W = 56;
 #else
-static float bookY() { return fminf(30.0f, keyboardTop() - BOOK - 4.0f); }
+static float bookY() { return UI_BIG ? 32.0f : fminf(30.0f, keyboardTop() - BOOK - 4.0f); }
 #endif
 static float bookX() { return floorf((480.0f - BOOK) / 2.0f); }
 static void moveCaret(const Font* font, const std::string& page, int dx, int dy) {

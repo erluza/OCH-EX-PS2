@@ -23,6 +23,7 @@ jobs:
           - { platform: ps2, name: PlayStation 2,  image: 'ps2dev/ps2dev:latest',         setup: 'apk add --no-cache git zip make' }
           - { platform: wii, name: Wii (WIP),      image: 'devkitpro/devkitppc:latest',   setup: 'true' }
           - { platform: gc,  name: GameCube (WIP), image: 'devkitpro/devkitppc:latest',   setup: 'true' }
+          - { platform: xbox, name: Xbox (WIP),    image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make cmake g++ clang lld llvm flex bison python3' }
           - { platform: 3ds, name: Nintendo 3DS (WIP), image: 'devkitpro/devkitarm:latest', setup: 'true' }
           - { platform: pc,  name: PC (Linux),     image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make g++ pkg-config libsdl2-dev libmpg123-dev libpng-dev zlib1g-dev libgl-dev' }
     env:
@@ -35,6 +36,10 @@ jobs:
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Get nxdk, the Xbox SDK
+        if: matrix.platform == 'xbox'
+        run: packaging/get_nxdk.sh /opt/nxdk && echo NXDK_DIR=/opt/nxdk >> "$GITHUB_ENV"
 
       - name: Build
         run: packaging/build.sh "$P"

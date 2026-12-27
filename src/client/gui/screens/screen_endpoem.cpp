@@ -29,7 +29,7 @@
 
 bool g_endPoemOpen = false;
 
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
 int renderGxMargins();
 #endif
 namespace {
@@ -139,7 +139,7 @@ void spare(int* x, int* y) {
     *y = (int)ceilf(fmaxf(0.0f, (h / glesUiScale() - LCE_SCREEN_H) / 2));
 #else
     g_renderer.UiSpare(x, y);
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     *x += renderGxMargins(); *y += renderGxMargins();
 #endif
 #endif

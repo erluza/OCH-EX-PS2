@@ -2,6 +2,7 @@
 #ifndef MCPSP_CLIENT_GUI_SCREENS_ABSTRACT_CONTAINER_SCREEN_H
 #define MCPSP_CLIENT_GUI_SCREENS_ABSTRACT_CONTAINER_SCREEN_H
 
+#include "client/gui/ui_large.h"
 #include "client/gui/screens/screen.h"
 #include "world/inventory/container_click.h"
 
@@ -23,8 +24,10 @@ void guiPanelFocus(float y, float w, float h);
 #endif
 void lceDrawLabel(MenuState& s, float x, float y, float w, float h, const char* text, int align);
 
-static const float LCE_TITLE_Y   = 10.0f;
-static const float LCE_LABEL_GAP = 14.0f;
+UI_DIM(UI_PANEL_BOTTOM, UI_BIG ? 232.0f : UI_HINTS_Y - 2.0f);
+
+UI_DIM(LCE_TITLE_Y, UI_BIG ? 6.0f : 10.0f);
+UI_DIM(LCE_LABEL_GAP, UI_BIG ? 11.0f : 14.0f);
 
 struct LceGrid { int first, cols, rows; float x, y, cell; bool big; bool frameless = false; };
 
@@ -41,6 +44,11 @@ public:
     void reopen() { active = false; }
 
     static LceContainerScreen* s_open;
+#if defined(PLATFORM_TV)
+    void large(float w, float h, const LceGrid* g) { fits[1] = { w, h, g }; }
+#endif
+    float top() const { return py0; }
+    bool  narrow() const { return panelW <= 176.0f; }
     void openAsBlockScreen() { reopen(); s_open = this; }
 
     static void removeOpen() { if (s_open) { LceContainerScreen* o = s_open; o->removed(); o->setClosed(); s_open = 0; } }
@@ -116,17 +124,17 @@ protected:
 #if defined(PLATFORM_3DS)
     void stowCarried();
 #endif
-    const float panelW, panelH;
+    float panelW, panelH;
     float px0;
     float py0;
     float ptrX, ptrY;
+    const LceGrid* grids;
     ContainerMenu menu;
 
 private:
 #if defined(PLATFORM_3DS)
     int  topOf(int grid) const { return grid < 2 ? gridTop[grid] : 0; }
 #endif
-    const LceGrid* grids;
     const int ngrids, invGrid, useGrid, startGrid;
     ItemInstance loaded[ContainerMenu::MAX_SLOTS];
     int  inputTicks, idleSteps;
@@ -134,6 +142,10 @@ private:
     int  curGrid, curX, curY;
     bool active;
 
+#if defined(PLATFORM_TV)
+    struct { float w, h; const LceGrid* g; } fits[2];
+#endif
+    void fit();
     void open();
     void load();
     void pointerTick();

@@ -22,7 +22,9 @@ extern Level g_level;
 
 enum { G_BOTTLE1, G_BOTTLE2, G_BOTTLE3, G_ING, G_INV, G_USE };
 
-static const float ART_X = 46.0f, ART_Y = 20.0f;
+UI_DIM(ART_X, UI_BIG ? 56.0f : 46.0f);
+UI_DIM(ART_Y, UI_BIG ? 17.0f : 20.0f);
+UI_DIM(AK, UI_BIG ? 0.5f : 1.0f);
 
 #if defined(PLATFORM_3DS)
 static const LceGrid kGrids[] = {
@@ -43,11 +45,21 @@ static const LceGrid kGrids[] = {
     { BREW_SLOT_START,       9, 3,  11.0f, 145.0f, 22.0f, false },
     { BREW_USE_START,        9, 1,  11.0f, 216.0f, 22.0f, false },
 };
+LARGE_GRIDS(kGridsLarge,
+    { BREW_BOTTLE_START, 1, 1, 56.0f, 17.0f + 29.0f, 18.0f, true, true },
+    { BREW_BOTTLE_START + 1, 1, 1, 56.0f + 23.0f, 17.0f + 36.0f, 18.0f, true, true },
+    { BREW_BOTTLE_START + 2, 1, 1, 56.0f + 46.0f, 17.0f + 29.0f, 18.0f, true, true },
+    { BREW_INGREDIENT, 1, 1, 56.0f + 23.0f, 17.0f, 18.0f, true, true },
+    { BREW_SLOT_START, 9, 3, 7.0f, 83.0f, 18.0f, false },
+    { BREW_USE_START, 9, 1, 7.0f, 141.0f, 18.0f, false });
 #endif
 
-static const float BG_X = ART_X, BG_Y = ART_Y;
-static const float ARROW_X = ART_X + 85.0f, ARROW_Y = ART_Y - 1.0f;
-static const float BUB_X = ART_X + 18.0f, BUB_Y = ART_Y - 1.0f;
+UI_DIM(BG_X, ART_X);
+UI_DIM(BG_Y, ART_Y);
+UI_DIM(ARROW_X, ART_X + (UI_BIG ? 43.0f : 85.0f));
+UI_DIM(ARROW_Y, ART_Y - (UI_BIG ? 0.0f : 1.0f));
+UI_DIM(BUB_X, ART_X + (UI_BIG ? 9.0f : 18.0f));
+UI_DIM(BUB_Y, ART_Y - (UI_BIG ? 0.0f : 1.0f));
 
 static const int BOTTLE1_SLOT_UP_OFFSET = 3, BOTTLE1_SLOT_DOWN_OFFSET = 3;
 static const int BOTTLE2_SLOT_UP_OFFSET = 4, BOTTLE2_SLOT_DOWN_OFFSET = 4;
@@ -62,7 +74,7 @@ static signed char s_artState = 0;
 
 struct LceBrewingScreen : LceContainerScreen {
     LceBrewingScreen()
-        : LceContainerScreen(220.0f, 245.0f, kGrids, 6, G_INV, G_USE, G_USE) {}
+        : LceContainerScreen(220.0f, 245.0f, kGrids, 6, G_INV, G_USE, G_USE) { LARGE(176.0f, 166.0f, kGridsLarge); }
 
     void initMenu(ContainerMenu& m) { brewingMenuInit(m); }
     int tutorialState() const { return HINT_STATE_BREWING; }
@@ -174,24 +186,24 @@ struct LceBrewingScreen : LceContainerScreen {
 #endif
         if (s_artState < 0) return;
         textureBind(&s_art);
-        spriteDraw(&s_art, floorf(px0 + BG_X), floorf(py0 + BG_Y), 128.0f, 108.0f, 0.0f, 0.0f, 128.0f, 108.0f, 0xFFFFFFFFu);
+        spriteDraw(&s_art, floorf(px0 + BG_X), floorf(py0 + BG_Y), 128.0f * AK, 108.0f * AK, 0.0f, 0.0f, 128.0f, 108.0f, 0xFFFFFFFFu);
 
         const float ax = floorf(px0 + ARROW_X), ay = floorf(py0 + ARROW_Y);
-        spriteDraw(&s_art, ax, ay, 18.0f, 56.0f, 130.0f, 0.0f, 18.0f, 56.0f, 0xFFFFFFFFu);
+        spriteDraw(&s_art, ax, ay, 18.0f * AK, 56.0f * AK, 130.0f, 0.0f, 18.0f, 56.0f, 0xFFFFFFFFu);
         const int brewTime = s_stand->getBrewTime();
         if (brewTime > 0) {
             const int total = PotionBrewing::BREWING_TIME_SECONDS * 20;
             int h = (int)(56.0f * (total - brewTime) / total + 0.5f);
-            if (h > 0) spriteDraw(&s_art, ax, ay, 18.0f, h, 150.0f, 0.0f, 18.0f, (float)h, 0xFFFFFFFFu);
+            if (h > 0) spriteDraw(&s_art, ax, ay, 18.0f * AK, h * AK, 150.0f, 0.0f, 18.0f, (float)h, 0xFFFFFFFFu);
         }
 
         const float bx = floorf(px0 + BUB_X), by = floorf(py0 + BUB_Y);
-        spriteDraw(&s_art, bx, by, 24.0f, 56.0f, 170.0f, 0.0f, 24.0f, 56.0f, 0xFFFFFFFFu);
+        spriteDraw(&s_art, bx, by, 24.0f * AK, 56.0f * AK, 170.0f, 0.0f, 24.0f, 56.0f, 0xFFFFFFFFu);
         static const int STEP[7] = { 0, 30, 25, 20, 15, 10, 5 };
         const int value = brewTime > 0 ? STEP[(brewTime / 2) % 7] : 0;
         const int bh = value * 56 / 30;
         if (bh > 0)
-            spriteDraw(&s_art, bx, by + (56.0f - bh), 24.0f, bh, 196.0f + 24.0f, (float)bh, -24.0f, -(float)bh, 0xFFFFFFFFu);
+            spriteDraw(&s_art, bx, by + (56.0f - bh) * AK, 24.0f * AK, bh * AK, 196.0f + 24.0f, (float)bh, -24.0f, -(float)bh, 0xFFFFFFFFu);
     }
 };
 

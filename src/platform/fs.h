@@ -45,7 +45,7 @@ static inline int fsRename(const char* from, const char* to) {
     remove(ok ? from : to);
     return ok ? 0 : -1;
 }
-#elif defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#elif defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
 static inline int fsRename(const char* from, const char* to) { remove(to); return rename(from, to); }
 #else

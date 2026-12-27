@@ -29,7 +29,7 @@ public:
     bool writeChunk(int x, int z, const unsigned char* data, int len);
 
     int reservedBytes(int x, int z) const;
-#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     bool sync();
 #endif
 #if defined(PLATFORM_PC)

@@ -141,11 +141,11 @@ static void regionPath(char* out, size_t n, int rx, int rz, bool scratch) {
 }
 
 static bool s_toMain = false;
-#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 static void syncSaveFiles();
 #endif
 void chunkStorageWriteToSave(bool on) {
-#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     if (s_toMain && !on) syncSaveFiles();
 #endif
     s_toMain = on;
@@ -629,7 +629,7 @@ static void dropCache() {
     scratchForget();
 }
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
 static void syncSaveFiles() {
     writerDrain();

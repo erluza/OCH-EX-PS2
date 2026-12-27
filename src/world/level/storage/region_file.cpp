@@ -1,4 +1,4 @@
-#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 #include <unistd.h>
 #endif
 #include <sys/stat.h>
@@ -345,7 +345,7 @@ void RegionFile::forgetChunk(int x, int z) {
 }
 #endif
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_PC) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
 
 bool RegionFile::sync() { return file && !ferror(file) && fflush(file) == 0 && fsync(fileno(file)) == 0; }
 #endif

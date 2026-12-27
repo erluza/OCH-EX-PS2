@@ -298,11 +298,51 @@ bool worldColumnDrawn(const World* w, float x, float z) {
 static bool s_meshPressure = false;
 unsigned int g_meshBytes = 0, g_meshBytesPeak = 0;
 
+#if defined(PLATFORM_XBOX)
+
+static int s_drawnDropped = 0;
+static void squareFit(unsigned drawnBytes, unsigned pool) {
+    static unsigned s_calm = 0;
+    s_calm++;
+    if (s_drawnDropped >= 8) {
+        s_drawnDropped = 0; s_calm = 0;
+        if (g_squareChunks - s_squareBackoff > 4) s_squareBackoff++;
+    } else if (s_calm >= 300) {
+        s_calm = 0; s_drawnDropped = 0;
+        const unsigned n = g_squareChunks - s_squareBackoff;
+        if (s_squareBackoff && drawnBytes / (n * n) * ((n + 1) * (n + 1)) < pool / 10 * 8) s_squareBackoff--;
+    }
+    const float reach = (g_squareChunks - s_squareBackoff) * 8.0f - 8.0f;
+    g_viewDistEff = s_squareBackoff && reach < s_lastSlider ? reach : s_lastSlider;
+}
+
+static void leafBandStep(World* w, float camX, float camZ) {
+    extern int g_fancyGraphics, g_fancyLeaves;
+    if (!g_fancyGraphics || !g_fancyLeaves) return;
+    for (int i = 0; i < w->slotN * w->slotN; i++) {
+        if (!w->slots[i].resident || worldSlotBusy(&w->slots[i])) continue;
+        ChunkMesh* c = &w->chunks[i];
+        const float dx = c->cx - camX, dz = c->cz - camZ, d2 = dx * dx + dz * dz;
+        if (d2 > 24.0f * 24.0f && d2 < 40.0f * 40.0f) continue;
+        const bool cull = d2 >= 40.0f * 40.0f;
+        for (int si = 0; si < N_SECTIONS; si++) {
+            ChunkSection* s = &c->sec[si];
+            if (!s->noMipCount || s->dirty || s->leavesCullBand == cull) continue;
+            bool leaves = false;
+            for (int y = si * SECTION_SY; y < (si + 1) * SECTION_SY && !leaves; y++)
+                for (int k = 0; k < 256 && !leaves; k++)
+                    leaves = isLeaf(worldBlock(w, c->ox + (k & 15), y, c->oz + (k >> 4)));
+            if (leaves) s->dirty = true; else s->leavesCullBand = cull;
+        }
+    }
+}
+#endif
+
 bool worldEditRetryPending();
 static void meshBudgetStep(World* w, float camX, float camZ) {
     extern int g_lowMemHeap;
 
-#if !defined(PLATFORM_PS2)
+#if !defined(PLATFORM_PS2) && !defined(PLATFORM_XBOX)
 
     const unsigned int pool   = g_lowMemHeap ? chunkMeshPoolBytes() : 0;
 #else
@@ -314,15 +354,25 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
 
     unsigned int bytes = 0;
     bool spilled = false;
+#if defined(PLATFORM_XBOX)
+    unsigned int drawnBytes = 0;
+#endif
     for (int i = 0; i < w->slotN * w->slotN; i++)
         for (int si = 0; si < N_SECTIONS; si++) {
             const ChunkSection* s = &w->chunks[i].sec[si];
             bytes += chunkSectionBytes(s);
+#if defined(PLATFORM_XBOX)
+            if (w->slots[i].resident && colInRange(w->chunks[i].ox >> 4, w->chunks[i].oz >> 4, camX, camZ, 0.0f, 0.0f, 1, false))
+                drawnBytes += chunkSectionBytes(s);
+#endif
             if (!spilled && chunkSectionInHeap(s)) spilled = true;
         }
     g_meshSpilled = spilled;
     g_meshBytes = bytes;
     if (bytes > g_meshBytesPeak) g_meshBytesPeak = bytes;
+#if defined(PLATFORM_XBOX)
+    squareFit(drawnBytes, pool);
+#endif
 
     static bool s_waiting = false;
     static int s_wantFrames = 0;
@@ -376,6 +426,9 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
         }
         if (!far) return;
         streamFreeSection(far);
+#if defined(PLATFORM_XBOX)
+        if (farDrawn) s_drawnDropped++;
+#endif
         profAdd(PROFC_MESHEVICT, 1);
     }
 }
@@ -410,6 +463,9 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
 
     chunkMeshHeapProbe();
     meshBudgetStep(w, camX, camZ);
+#if defined(PLATFORM_XBOX)
+    leafBandStep(w, camX, camZ);
+#endif
 
     extern int g_lowMemPsp;
     if (g_lowMemPsp) {
@@ -527,7 +583,7 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
         s_sinceBurst = g_playerEditFrame ? 0 : s_sinceBurst + 1;
         g_playerEditFrame = false;
         if (chunkMeshAsyncIdle() && nc > 0 && s_sinceBurst > 8) {
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
             for (int k = 0; k < nc && chunkMeshAsyncIdle(); k++) chunkMeshAsyncDispatch(cand[k].c, w, cand[k].si);
 #else
             chunkMeshAsyncDispatch(cand[0].c, w, cand[0].si);
@@ -561,6 +617,9 @@ void worldDraw(const World* cw, float camX, float camY, float camZ, float viewDi
 
     if (g_meshOOM) {
         g_meshOOM = 0;
+#if defined(PLATFORM_XBOX)
+        s_oomFrames = -1;
+#endif
         if (++s_oomFrames >= OOM_FRAMES_BEFORE_BACKOFF) {
             s_oomFrames = 0;
 

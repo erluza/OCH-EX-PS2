@@ -1,9 +1,9 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")/.."
-[ $# -ge 1 ] || { echo "usage: packaging/package.sh VERSION [psp|ps2|wii|gc|3ds|pc|android]..." >&2; exit 1; }
+[ $# -ge 1 ] || { echo "usage: packaging/package.sh VERSION [psp|ps2|wii|gc|xbox|3ds|pc|android]..." >&2; exit 1; }
 VERSION=$1; shift
-[ $# -gt 0 ] || set -- psp ps2 wii gc 3ds pc android
+[ $# -gt 0 ] || set -- psp ps2 wii gc xbox 3ds pc android
 NAME=Minecraft-Old-Gen-Edition-$VERSION
 mkdir -p dist
 WORK=$(mktemp -d)
@@ -35,6 +35,9 @@ for p; do
          game=$top; mkdir -p "$game/disc"
          cp build/gc/mcgc.dol "$game/disc/"; cp tools/mkdisc_gc.py "$game/"
          python3 tools/mkdisc_gc.py --apploader "$game/disc/apploader.bin"; out=GameCube-WIP ;;
+    xbox) need build/xbox/disc/default.xbe "run make -f Makefile.xbox xbe"
+         game=$top/MCOLDGEN; mkdir -p "$game"
+         cp build/xbox/disc/default.xbe "$game/"; out=Xbox-WIP ;;
     3ds) need build/3ds/mcoldgen.3dsx "run make -f Makefile.3ds"
          game=$top/3ds/mcoldgen; mkdir -p "$game"
          cp build/3ds/mcoldgen.3dsx "$game/"; out=3DS-WIP ;;
@@ -61,7 +64,7 @@ for p; do
     fi
     {
         cat "packaging/readme/$p.txt"
-        if [ $p = gc ]; then echo; else cat packaging/readme/folder.txt; fi
+        if [ $p = gc ] || [ $p = xbox ]; then echo; else cat packaging/readme/folder.txt; fi
         [ -e data/images/terrain.png ] || cat packaging/readme/files.txt
         cat packaging/readme/common.txt
         printf '\nVersion %s, built %s' "$VERSION" "$(date -u +%Y-%m-%d)"

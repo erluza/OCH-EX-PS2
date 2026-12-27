@@ -12,6 +12,8 @@ unsigned int g_brightRenderColor[16];
 float g_brightRamp[16];
 float g_brightRenderRamp[16];
 
+float g_gameRamp[16];
+
 float g_brightGamma = 0.0f;
 float g_nightVision = 0.0f;
 
@@ -99,6 +101,7 @@ void chunkInitBrightRamp(void) {
         }
         if (b > 1.0f) b = 1.0f;
         if (b < 0.0f) b = 0.0f;
+        g_gameRamp[i] = b;
 
         b = brightGammaApply(b, g_brightGamma);
 

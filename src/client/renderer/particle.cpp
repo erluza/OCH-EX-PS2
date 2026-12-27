@@ -1029,7 +1029,7 @@ static void tickRain(World* w, float px, float py, float pz) {
     int rainPosSamples = 0;
 
     int rainCount = g_particles ? (int)(100 * rainLevel * rainLevel) : 0;
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     const int RAIN_SAMPLES = 25;
 #else
     const int RAIN_SAMPLES = 8;
@@ -1041,7 +1041,7 @@ static void tickRain(World* w, float px, float py, float pz) {
     for (int k = 0; k < MAX_PARTICLES; k++) if (!g_pool[k].active) freeSlots++;
     int budget = (freeSlots - RESERVE) / RAIN_SHARE, spent = 0;
 
-#if defined(PLATFORM_WII)
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     const int RAIN_DROPS_PER_TICK = 8;
 #else
     const int RAIN_DROPS_PER_TICK = 2;
