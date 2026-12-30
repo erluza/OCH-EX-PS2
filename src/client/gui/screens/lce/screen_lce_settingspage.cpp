@@ -45,10 +45,8 @@ const Row kRows[] = {
     { LCE_SET_CONTROL,  "Swap Jump and Sneak",   "Swap Jump and Sneak" },
     { LCE_SET_CONTROL,  "Vibrate",               "Vibrate" },
 #endif
+    { LCE_SET_CONTROL,  "Auto Swim",             "Auto Swim" },
     { LCE_SET_CONTROL,  "Japanese Layout",       "Japanese Layout" },
-#if defined(PLATFORM_3DS)
-    { LCE_SET_CONTROL,  "Circle Pad Pro",        "Circle Pad Pro" },
-#endif
 #if defined(PLATFORM_ANDROID)
     { LCE_SET_CONTROL,  "Sword Block",           "Sword Block" },
     { LCE_SET_CONTROL,  "Button Opacity",        "Button Opacity" },
@@ -81,10 +79,15 @@ const Row kRows[] = {
     { LCE_SET_GRAPHICS, "60 FPS",                "60 FPS" },
     { LCE_SET_GRAPHICS, "Mipmapping",            "Mipmapping" },
     { LCE_SET_GRAPHICS, "Render Clouds",         "Clouds" },
+#if defined(PLATFORM_PC) || defined(PLATFORM_XBOX) || (defined(PLATFORM_WII) && !defined(PLATFORM_GC))
+    { LCE_SET_GRAPHICS, "Gamma",                 "Gamma" },
+#endif
     { LCE_SET_GRAPHICS, "Interface Opacity",     "Interface Opacity" },
     { LCE_SET_GRAPHICS, "View Distance",         "View Distance" },
     { LCE_SET_GRAPHICS, "Leaves",                "Leaves" },
-#if !defined(PLATFORM_PC) && !defined(PLATFORM_PS2)
+// Brightness stays hidden on PS2 (its Gamma row above carries the Legacy
+// Gamma toggle) and on the platforms that now get the Gamma slider row.
+#if !defined(PLATFORM_PS2) && !(defined(PLATFORM_PC) || defined(PLATFORM_XBOX) || (defined(PLATFORM_WII) && !defined(PLATFORM_GC)))
     { LCE_SET_GRAPHICS, "Brightness",            "Brightness" },
 #endif
     { LCE_SET_GRAPHICS, "Fog",                   "Fog" },

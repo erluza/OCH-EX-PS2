@@ -77,6 +77,9 @@ static const float DEG2RAD = 3.14159265f / 180.0f;
 
 static WorldList* s_optionsList = 0;
 static int s_optionsIndex = -1;
+void activeWorldSetGameMode(int gameType) {
+    if (s_optionsList) worldListSetGameMode(s_optionsList, s_optionsIndex, gameType);
+}
 static void persistGameOptions(int hostOptions, int gameRules) {
     if (s_optionsList) worldListSetOptions(s_optionsList, s_optionsIndex, hostOptions, gameRules);
 }
@@ -1423,7 +1426,7 @@ static void renderMiningCrack(float ex, float ey, float ez) {
 int g_blockOutline = 1;
 static void renderSelectionOutline(float ex, float ey, float ez) {
     (void)ex; (void)ey; (void)ez;
-    if (!g_blockOutline) return;
+    if (!g_blockOutline || g_photoPending) return;
     if (!g_worldBuilt || !g_level.player) return;
 
     float aimY = g_level.player->yRot, aimX = g_level.player->xRot;
@@ -1680,7 +1683,7 @@ void gameRender(MenuState& s) {
                 g_quitAfterSave = false;
                 hudChatMessage("Not everything could be saved. Is the Memory Card full, or was it taken out?");
             } else if (sArgs.commit && !gcCanSave())
-                hudChatMessage("No Memory Card: this world is gone when you turn the console off.");
+                hudChatMessage(gcNoSaveWhy());
 #elif defined(PLATFORM_PC)
             extern bool saveWasIncomplete();
             if (sArgs.commit && saveWasIncomplete()) {
@@ -1825,7 +1828,13 @@ void gameRender(MenuState& s) {
                         g_terrainProgress = 0;
                         g_genPhase = 0;
                     }
-                    if (!worldInitTerrain(a->w, a->seed, a->worldType)) g_worldAllocFailed = true;
+                    if (!worldInitTerrain(a->w, a->seed, a->worldType)) {
+
+                        g_worldAllocFailed = true;
+                        g_terrainThreadDone = true;
+                        sysThreadExitDelete();
+                        return 0;
+                    }
 
                     { int sx, sz, feetY; worldFindSpawn(a->w, &sx, &sz, &feetY);
                       g_level.player->setPos(sx + 0.5f, feetY + PLAYER_EYE, sz + 0.5f);
@@ -1855,12 +1864,12 @@ void gameRender(MenuState& s) {
                     if (!worldInitTerrain(&g_world, seedVal, LevelStorage::getActiveWorldType()))
                         g_worldAllocFailed = true;
 
-                    { int sx, sz, feetY; worldFindSpawn(&g_world, &sx, &sz, &feetY);
+                    if (!g_worldAllocFailed) { int sx, sz, feetY; worldFindSpawn(&g_world, &sx, &sz, &feetY);
                       g_level.player->setPos(sx + 0.5f, feetY + PLAYER_EYE, sz + 0.5f);
                       g_level.setSpawnPos(sx, feetY + 1, sz); }
                     g_genPhase = 1;
                     g_saveShowProgress = false;
-                    LevelStorage::save(&g_world, tArgs.dir, seedVal, tArgs.gamemode, tArgs.name, true);
+                    if (!g_worldAllocFailed) LevelStorage::save(&g_world, tArgs.dir, seedVal, tArgs.gamemode, tArgs.name, true);
                     g_saveShowProgress = true;
                 }
                 g_terrainThreadDone = true;
@@ -1943,6 +1952,9 @@ void gameRender(MenuState& s) {
                 gameSettleBegin(g_dimHopEntry ? hopTitle() : "Initializing server");
                 extern int g_autosaveTick; g_autosaveTick = 0;
                 particlesReset();
+#if defined(PLATFORM_GC)
+                if (!g_dimHopEntry) hudChatMessage(gcNoSaveWhy());
+#endif
 
                 if (!g_level.hasStronghold) {
                     int sx, sz;
@@ -2029,6 +2041,7 @@ void gameRender(MenuState& s) {
         return;
     }
 
+    { void playerLookLate(); playerLookLate(); }
     float a = g_timerAlpha;
     float ix = g_level.player->xo + (g_level.player->x - g_level.player->xo) * a;
     float iy = g_level.player->yo + (g_level.player->y - g_level.player->yo) * a;

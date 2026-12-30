@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <cstring>
 #include <vector>
 #include <string>
@@ -346,7 +347,7 @@ void chunkStorageShutdown() {
     }
     s_next = 0;
     s_haveDir = false;
-    free(s_payload); s_payload = 0;
+    delete[] s_payload; s_payload = 0;
 }
 
 void chunkStorageDropOpenFiles() {
@@ -373,14 +374,14 @@ bool chunkStorageHasSave(const char* absDir) {
 }
 
 static unsigned char* payload() {
-    if (!s_payload) s_payload = (unsigned char*)malloc(CH_BUF);
+    if (!s_payload) s_payload = new (std::nothrow) unsigned char[CH_BUF];
     return s_payload;
 }
 
 namespace { struct BigBuf {
     unsigned char* p = 0;
-    ~BigBuf() { free(p); }
-    unsigned char* get(int n) { free(p); p = (unsigned char*)malloc(n); return p; }
+    ~BigBuf() { delete[] p; }
+    unsigned char* get(int n) { delete[] p; p = new (std::nothrow) unsigned char[n]; return p; }
 }; }
 
 static bool readRecord(RegionFile* rf, int x, int z, unsigned char* buf, int cap,

@@ -6,6 +6,7 @@
 #include "world/level/storage/chunk_entities.h"
 #include "world/level/storage/chunk_storage.h"
 #include "world/level/world.h"
+#include "world/level/tile/tile.h"
 #include "world/level/level.h"
 #include "world/entity/entity.h"
 #include "world/entity/item_entity.h"
@@ -27,6 +28,7 @@
 #include "nbt/nbt_io.h"
 #include "util/data_io.h"
 #include "util/mth.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -82,6 +84,51 @@ static bool savedUnderRider(Entity* e, int cx, int cz) {
     return e->rider && livesIn(e->rider, cx, cz);
 }
 
+static bool redstoneTickIn(const TickNextTickData& t, int cx, int cz) {
+    return (t.x >> 4) == cx && (t.z >> 4) == cz && Tile::tiles[t.tileId]->scheduledTick;
+}
+static bool anyTicks(World* w, int cx, int cz) {
+    for (const TickNextTickData& t : w->tickNextTickList) if (redstoneTickIn(t, cx, cz)) return true;
+    return false;
+}
+static void dropTicks(World* w, int cx, int cz) {
+    std::vector<TickNextTickData>& q = w->tickNextTickList;
+    size_t n = 0;
+    for (const TickNextTickData& t : q) {
+        if (redstoneTickIn(t, cx, cz)) w->tickSet.erase(tickKey(w, t.x, t.y, t.z, t.tileId));
+        else q[n++] = t;
+    }
+    if (n == q.size()) return;
+    q.resize(n);
+    std::make_heap(q.begin(), q.end(), TickLater());
+}
+static ListTag* saveTicks(World* w, int cx, int cz) {
+    std::vector<TickNextTickData> mine;
+    for (const TickNextTickData& t : w->tickNextTickList) if (redstoneTickIn(t, cx, cz)) mine.push_back(t);
+    std::sort(mine.begin(), mine.end(), [](const TickNextTickData& a, const TickNextTickData& b) { return TickLater()(b, a); });
+    ListTag* list = new ListTag();
+    for (const TickNextTickData& t : mine) {
+        CompoundTag* c = new CompoundTag();
+        c->putInt("i", t.tileId);
+        c->putInt("x", t.x); c->putInt("y", t.y); c->putInt("z", t.z);
+        c->putInt("t", (int)(t.delay - w->time));
+        list->add(c);
+    }
+    return list;
+}
+static void loadTicks(World* w, int cx, int cz, ListTag* list) {
+    dropTicks(w, cx, cz);
+    for (int i = 0; i < list->size(); i++) {
+        Tag* et = list->get(i);
+        if (!et || et->getId() != Tag::TAG_Compound) continue;
+        CompoundTag* c = (CompoundTag*)et;
+        const int id = c->getInt("i"), t = c->getInt("t");
+        TickNextTickData d = { c->getInt("x"), c->getInt("y"), c->getInt("z"), (unsigned char)id, 0, 0 };
+        if (id <= 0 || id > 255 || d.y < 0 || d.y >= WORLD_H || !redstoneTickIn(d, cx, cz)) continue;
+        worldScheduleTick(w, d.x, d.y, d.z, d.tileId, t < 0 ? 0 : t > 1200 ? 1200 : t);
+    }
+}
+
 static void buildTail(World* w, int cx, int cz, int keep, MemWriter& out) {
     ListTag* ents = new ListTag();
     for (size_t i = 0; i < g_level.entities.size(); i++) {
@@ -111,10 +158,12 @@ static void buildTail(World* w, int cx, int cz, int keep, MemWriter& out) {
             tes->add(t);
         } else delete t;
     }
-    if (ents->size() == 0 && tes->size() == 0) { delete ents; delete tes; return; }
+    ListTag* ticks = saveTicks(w, cx, cz);
+    if (ents->size() == 0 && tes->size() == 0 && ticks->size() == 0) { delete ents; delete tes; delete ticks; return; }
     CompoundTag root;
     root.put("Entities", ents);
     root.put("TileEntities", tes);
+    if (ticks->size()) root.put("TileTicks", ticks); else delete ticks;
     root.putLong("SavedAt", (long long)w->time);
     NbtIo::write(&root, &out);
     root.deleteChildren();
@@ -138,7 +187,8 @@ static int hookWrite(World* w, int cx, int cz, unsigned char* out, int cap, bool
     return -full;
 }
 
-static bool hookHas(World*, int cx, int cz) {
+static bool hookHas(World* w, int cx, int cz) {
+    if (anyTicks(w, cx, cz)) return true;
     if (drops::anyIn(cx, cz)) return true;
     for (size_t i = 0; i < g_level.entities.size(); i++)
         if (livesIn(g_level.entities[i], cx, cz)) return true;
@@ -164,6 +214,14 @@ int censusKindOf(int t) {
     }
 }
 int censusStored(int kind) { return s_censusSum[kind]; }
+
+void censusForget(int n) {
+    const int cells = CENSUS_KINDS * CENSUS_SIDE * CENSUS_SIDE;
+    unsigned char* flat = &s_census[0][0];
+    int i = Entity::sharedRandom.nextInt(cells);
+    for (int seen = 0; seen < cells && n > 0; seen++, i = (i + 1) % cells)
+        if (flat[i]) { flat[i]--; s_censusSum[i / (CENSUS_SIDE * CENSUS_SIDE)]--; n--; }
+}
 void censusReset() { memset(s_census, 0, sizeof(s_census)); memset(s_censusSum, 0, sizeof(s_censusSum)); }
 int censusBytes() { return (int)sizeof(s_census); }
 void censusExport(void* out) { memcpy(out, s_census, sizeof(s_census)); }
@@ -190,8 +248,9 @@ static void censusSet(int cell, const int* n) {
     }
 }
 
-static void hookDrop(World*, int cx, int cz) {
+static void hookDrop(World* w, int cx, int cz) {
     drops::dropChunk(cx, cz);
+    dropTicks(w, cx, cz);
     int n[CENSUS_KINDS] = {};
     for (size_t i = 0; i < g_level.entities.size(); ) {
         Entity* e = g_level.entities[i];
@@ -284,6 +343,7 @@ void chunkEntitiesSpawn(World* w, int cx, int cz, const unsigned char* tail, int
             g_level.setTileEntity(te->x, te->y, te->z, te);
         }
     }
+    if (root->contains("TileTicks", Tag::TAG_List)) loadTicks(w, cx, cz, root->getList("TileTicks"));
     root->deleteChildren();
     delete root;
 }

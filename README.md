@@ -59,8 +59,8 @@ OCH-EX handles this sync work on PS2, with OptiCraft Heritage as the reference.
 - Progressive Scan is on by default.
 - Gamma (Legacy Look): `Gamma` is on by default and applies the OptiCraft
   Heritage curve `pow(c, 1/1.7)` to lighting, sky, fog, and entities.
-- Frame rate: with `60 FPS` off, the game runs at 35 FPS. Turning `60 FPS` on
-  removes the presentation limit.
+- Frame rate: `60 FPS` is on by default since the OldGenCraft 2.1.3 sync.
+  Turning it off paces presentation to 35 FPS instead of the two-vblank cap.
 - Heritage-style interface: main menu, pause menu, inventory, creative
   inventory, HUD, hints, and buttons.
 - The OCH-EX logo is used by default. `Original Logo` switches to the classic
@@ -68,19 +68,45 @@ OCH-EX handles this sync work on PS2, with OptiCraft Heritage as the reference.
 - Version label: `OCH-EX PS2 0.1`.
 - Panorama from OptiCraft Heritage, with blur, slow scroll, a night variant,
   and a subtle dark gradient.
-- Host Options: `Show FPS`, `Show Coordinates`, `Set Day`,
-  `Game Mode: Creative/Survival`, `Keep Inventory`, `Kill Entities`,
-  `Fire Spreads`, `TNT Explodes`, and `Done`. FPS and coordinates stay in
-  sync with the global settings.
+- Host Options: `Show FPS`, `Show Coordinates`, `Set Day`, `Set Night`,
+  `Difficulty`, `Game Mode: Creative/Survival`, `Keep Inventory`,
+  `Weather Cycle`, `Kill Entities`, `Fire Spreads`, `TNT Explodes`,
+  `Set Spawn Point`, and `Done`. FPS and coordinates stay in sync with the
+  global settings; changes are announced in the chat.
 - Paper Doll from Heritage, off by default.
 - FPS and coordinate overlay with semi-transparent boxes and the Heritage
   layout.
+
+## Upstream sync (OldGenCraft 2.1.3)
+
+This port tracks [OldGenCraft](https://github.com/Pencea-Flavius/OldGenCraft).
+Merged through OldGenCraft 2.1.3 (`ec36425`), including the PS2 fixes for
+MMCE memory cards, stopping the USB controller before the IOP reset, a
+single missed pad read no longer centring the stick, stick reads freshened
+just before the camera is placed, and a terrain command-buffer overflow
+crash. Core fixes include settled piston power and clocks surviving a save,
+falling into water no longer hurting, silverfish and slimes measuring to a
+player's feet, animals keeping their spawn space, and the Creative camera
+photo. `Auto Swim` (Settings > Controls) is off by default on PS2.
+
+The Heritage panorama set is kept as-is: upstream's panorama changes are a
+different scene set for the original menu background, not a fix that can be
+transplanted onto the Heritage captures.
+
+Upstream platform status: PSP, Android, PC (Linux), Wii, Xbox, Nintendo 3DS
+and PlayStation 2 are playable (Wii, Xbox and 3DS on real hardware); the
+GameCube port is still a work in progress. PS2 worlds can live on USB,
+MX4SIO, MMCE or a hard drive, and in PCSX2. Skin and texture packs for PS2
+go in `MCOLDGEN/data/skinpacks/` and `MCOLDGEN/data/texturepacks/`.
+Upstream's Wii/Xbox Gamma slider does not apply here: PS2 keeps the
+Heritage Legacy Gamma toggle described above.
 
 ## Building for PS2
 
 Requirements:
 
-- [PS2SDK](https://github.com/ps2dev/ps2dev) with the Emotion Engine toolchain.
+- [PS2SDK](https://github.com/ps2dev/ps2dev) with the Emotion Engine toolchain
+  (a recent one: the build now loads the `mmceman` IRX for MMCE cards).
 - `dvp-as` for the VU1 microprograms in `src/render/ps2/`.
 
 Build:

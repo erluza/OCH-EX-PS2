@@ -9,6 +9,11 @@ either way.
        3ds/mcoldgen/data/
 2. Start it from the Homebrew Launcher.
 
+Skin packs and texture packs go on the SD card, with the .cia too. Make the folders
+if they are not there:
+       3ds/mcoldgen/data/skinpacks/
+       3ds/mcoldgen/data/texturepacks/
+
 No sound? The game needs 3ds/dspfirm.cdc on the SD card. Luma3DS can make it:
 open the Rosalina menu (L + Down + Select), Miscellaneous options, Dump DSP
 firmware.

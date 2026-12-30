@@ -494,7 +494,7 @@ void soundInit(void) {
     LightEvent_Init(&s_played, RESET_ONESHOT);
     s_run = true;
 
-    if (R_FAILED(APT_SetAppCpuTimeLimit(80)) && R_FAILED(APT_SetAppCpuTimeLimit(60))) APT_SetAppCpuTimeLimit(30);
+    APT_SetAppCpuTimeLimit(30);
     s_mixThread = threadCreate(mixThread, 0, 40 * 1024, 0x18, 1, false);
     if (!s_mixThread) s_mixThread = threadCreate(mixThread, 0, 40 * 1024, 0x20, -2, false);
     s_dev = s_mixThread != 0;

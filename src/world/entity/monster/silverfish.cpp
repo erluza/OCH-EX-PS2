@@ -83,7 +83,9 @@ void Silverfish::updateAi() {
             findRandomStrollLocation();
         }
     } else if (attackTargetId != 0 && !isPathFinding()) {
-        attackTargetId = 0;
+
+        Entity* t = getTarget();
+        if (!t || !canSee(t)) attackTargetId = 0;
     }
 }
 

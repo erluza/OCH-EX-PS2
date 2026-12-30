@@ -376,7 +376,7 @@ static inline bool isCrossShaped(unsigned char id) {
            id == BLOCK_COBWEB;
 }
 
-#ifdef PLATFORM_PC
+#if defined(PLATFORM_PC) || defined(PLATFORM_XBOX) || (defined(PLATFORM_WII) && !defined(PLATFORM_GC))
 static inline bool isOneSidedPlant(unsigned char) { return false; }
 #else
 static inline bool isOneSidedPlant(unsigned char id) { return id == BLOCK_TALLGRASS || isRowsShaped(id); }
@@ -750,6 +750,7 @@ void chunkSectionFreeLayers(ChunkSection* s);
 void chunkMeshFree(void* p);
 void chunkMeshPoolInit(void* mem, unsigned bytes);
 unsigned chunkMeshPoolBytes();
+void* chunkMeshPoolMem();
 unsigned chunkMeshPoolLargest();
 void chunkMeshPoolForget();
 unsigned chunkMeshPoolWant();

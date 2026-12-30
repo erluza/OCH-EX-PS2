@@ -277,6 +277,7 @@ bool newTex(CtrTex& n) {
     return true;
 }
 
+bool s_noTex = false;
 float s_texPad[2] = { 1, 1 };
 float s_texSize[2] = { 1, 1 };
 bool bindTexture() {
@@ -295,7 +296,7 @@ bool bindTexture() {
                 e.src.levels == s_tex.levels && e.src.swizzled == s_tex.swizzled && e.palHash == ph) { t = &e; break; }
         if (!t) {
             CtrTex n;
-            if (!newTex(n)) { dropIdle(2); return false; }
+            if (!newTex(n)) { dropIdle(2); s_noTex = true; return false; }
             n.palHash = ph;
             C3D_TexInitParams p = { n.tex.width, n.tex.height, (u8)n.levels, n.tex.fmt, GPU_TEX_2D, true };
             if (!C3D_TexInitWithParams(&n.fast, 0, p)) n.fast.data = 0;
@@ -1147,7 +1148,7 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     gspSetEventCallback(GSPGPU_EVENT_VBlank1, onRefresh, (void*)1, false);
     profBegin(PROF_VBLANK);
     const unsigned int step = g_fpsCap30 && g_worldBuilt ? 2 : 1;
-    while (!ctrMenuJump() && s_refreshes - s_startedAt < step) gspWaitForAnyEvent();
+    while (!ctrFrameUnseen() && s_refreshes - s_startedAt < step) gspWaitForAnyEvent();
     profEnd(PROF_VBLANK);
     profBegin(PROF_GESYNC);
     for (int tries = 0; !C3D_FrameBegin(C3D_FRAME_NONBLOCK); ) {
@@ -1194,7 +1195,14 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     return true;
 }
 void Renderer::EndFrame() {
-    if (ctrMenuJump()) FinishFrame();
+
+    static unsigned int hid = 0;
+    static int row = 0;
+    if (s_frameId - hid > 60) row = 0;
+    const bool noTex = s_noTex && row < 3;
+    if (noTex) { hid = s_frameId; row++; }
+    s_noTex = false;
+    if (noTex || ctrFrameUnseen()) FinishFrame();
     if (s_inFrame) {
         send();
     }

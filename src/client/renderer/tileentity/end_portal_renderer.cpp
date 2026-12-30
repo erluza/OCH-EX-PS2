@@ -52,7 +52,7 @@ static void bindMipped(const Texture* t) {
 
 static void setLod(const Texture* t, float uPerBlock, float d) {
     const float texelsPerPixel = uPerBlock * (float)t->texW * d / 194.0f;
-    float lod = texelsPerPixel > 1.0f ? log2f(texelsPerPixel) : 0.0f;
+    float lod = texelsPerPixel > 1.0f ? logf(texelsPerPixel) * 1.442695f : 0.0f;
     if (lod > (float)t->mipCount) lod = (float)t->mipCount;
     g_renderer.StateSetTextureLodConst(lod);
 }

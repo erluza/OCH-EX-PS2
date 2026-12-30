@@ -1,12 +1,8 @@
 
 #include "platform/input.h"
 #include "platform/ctr/ctr_touch.h"
-#include "platform/ctr/circle_pad_pro.h"
 #include <3ds.h>
 
-bool g_ctrStick2 = false;
-
-int g_circlePadPro = 0;
 bool g_new3ds = false;
 namespace {
 struct Map { unsigned int from, to; };
@@ -23,10 +19,7 @@ void inputInit() {
 }
 void inputPeek(InputPad* pad) {
     hidScanInput();
-    cppSet(g_circlePadPro && !g_new3ds);
-    circlePosition right;
-    const u32 pro = g_new3ds ? 0 : cppRead(&right);
-    const unsigned int h = hidKeysHeld() | (pro & ~CPP_THERE);
+    const unsigned int h = hidKeysHeld();
     static const Map kMap[] = {
         { KEY_A, BTN_CROSS }, { KEY_B, BTN_CIRCLE }, { KEY_Y, BTN_SQUARE }, { KEY_X, BTN_TRIANGLE },
         { KEY_L, BTN_LTRIGGER }, { KEY_R, BTN_RTRIGGER }, { KEY_ZL, BTN_L1 }, { KEY_ZR, BTN_R1 },
@@ -40,11 +33,9 @@ void inputPeek(InputPad* pad) {
     pad->ly = axis(-c.dy, 150);
     pad->rx = pad->ry = 128;
     if (g_new3ds) {
+        circlePosition right;
         irrstScanInput();
         irrstCstickRead(&right);
-    }
-    g_ctrStick2 = g_new3ds || (pro & CPP_THERE);
-    if (g_ctrStick2) {
         pad->rx = axis(right.dx, 140);
         pad->ry = axis(-right.dy, 140);
     }

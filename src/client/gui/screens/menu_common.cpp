@@ -349,13 +349,19 @@ bool menuOskUpdate(MenuState& s) {
 #endif
     else if (!panoramaRender()) drawDirtBackground(s);
     g_renderer.DialogEnd();
+#if !defined(PLATFORM_3DS)
     keyboardStep(status);
+#endif
 #if !defined(PLATFORM_PSP) && !defined(PLATFORM_PC) && !defined(PLATFORM_3DS)
     extern ButtonHint keyboardCancelHint();
     const ButtonHint keys[] = { menuFaceHint(true, "Type"), keyboardCancelHint() };
     buttonHintsDraw(s, keys, 2);
 #endif
     g_renderer.DialogPresent();
+#if defined(PLATFORM_3DS)
+
+    keyboardStep(status);
+#endif
     return true;
 }
 

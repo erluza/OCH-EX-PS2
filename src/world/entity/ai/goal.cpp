@@ -2,7 +2,7 @@
 #include "world/entity/ai/goal.h"
 #include <cstdlib>
 
-static const unsigned GOAL_SLOT = 48;
+static const unsigned GOAL_SLOT = 64;
 
 static const int GOAL_POOL = 768;
 
@@ -21,7 +21,8 @@ void* Goal::operator new(size_t n) {
             }
         }
     }
-    return malloc(n);
+
+    return ::operator new(n);
 }
 
 void Goal::operator delete(void* p) {
@@ -31,5 +32,5 @@ void Goal::operator delete(void* p) {
         s_used[(c - s_pool[0]) / GOAL_SLOT] = false;
         return;
     }
-    free(p);
+    ::operator delete(p);
 }

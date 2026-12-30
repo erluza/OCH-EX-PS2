@@ -760,6 +760,8 @@ void         lightLoadChunk(World* w, int cx, int cz,
 
 void worldScheduleTick(World* w, int x, int y, int z, unsigned char id, int tickDelay);
 void worldTick(World* w);
+void worldRunTileEvents(World* w);
+void worldClearTileEvents();
 void worldUpdateNeighbors(World* w, int x, int y, int z, unsigned char id);
 
 void liquidFlow(const World* w, int x, int y, int z, unsigned char id,

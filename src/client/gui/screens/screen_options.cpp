@@ -117,9 +117,12 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 #else
         { 0,       "Control Scheme", {"Layout 1", "Layout 2", "Layout 3", "Layout 4", "Layout 5"}, 5, 0,
           false, 0, 0, true },
-#if defined(PLATFORM_3DS)
-        { 0,       "Circle Pad Pro", {"Off", "On", 0, 0}, 2, 0 },
 #endif
+
+#if defined(PLATFORM_ANDROID) || !(defined(PLATFORM_PC) || defined(PLATFORM_TV) || defined(PLATFORM_3DS))
+        { 0,       "Auto Swim",     {"Off", "On", 0, 0}, 2, 1 },
+#else
+        { 0,       "Auto Swim",     {"Off", "On", 0, 0}, 2, 0 },
 #endif
     },
     {
@@ -152,7 +155,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,          "Particles",       {"Off", "On", 0, 0}, 2, 1 },
         { 0,          "Smooth Lighting", {"Off", "On", 0, 0}, 2, 1 },
 
-#if defined(PLATFORM_PC)
+#if defined(PLATFORM_PC) || defined(PLATFORM_XBOX) || defined(PLATFORM_WII) && !defined(PLATFORM_GC)
 
 #if defined(PLATFORM_ANDROID)
         { 0,          "Gamma",           {0, 0, 0, 0}, 11, 4, true, 0, 10 },
@@ -206,15 +209,16 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 };
 
 #if defined(PLATFORM_PS2)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 5, 15, 9 };
+// PS2: local Game/Graphics counts ({15, ..., 15}) with upstream's extra
+// Input row (Auto Swim): Sens, Dead Zone, Auto Jump, Japanese Layout,
+// Control Scheme, Auto Swim.
+static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 15, 9 };
 #elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 5, 15, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 6, 15, 9 };
 #elif defined(PLATFORM_ANDROID)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 11, 12, 9 };
-#elif defined(PLATFORM_3DS)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 12, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 12, 12, 9 };
 #else
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 5, 12, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 12, 9 };
 #endif
 static int g_optionValueIdx[OPT_CATEGORIES][OPT_MAX_ROWS];
 
@@ -236,6 +240,7 @@ extern int   g_autosave;
 extern int   g_blockOutline;
 extern int   g_paperDoll;
 extern int   g_autoJump;
+extern int   g_autoSwim;
 extern int   g_fpsCap30;
 extern int   g_hudStyle;
 extern float g_sensitivity;
@@ -264,6 +269,7 @@ void renderGxSetWidescreen(bool wide);
 bool renderGxTvIsWide();
 void renderGxSetDeflicker(bool on);
 void renderGxSetMargins(bool on);
+void renderGxSetGamma(float slider);
 #endif
 
 #define CAT_GRAPHICS    2
@@ -347,6 +353,11 @@ static bool fancyFits(int rd) { return !g_lowMemPsp || rd == 0; }
 #define ROW_AUTOJUMP     2
 #define ROW_JPLAYOUT     3
 #define ROW_SCHEME       4
+#if defined(PLATFORM_ANDROID)
+#define ROW_AUTOSWIM    11
+#else
+#define ROW_AUTOSWIM     5
+#endif
 
 #define CAT_GAME        0
 #define ROW_DIFFICULTY  0
@@ -434,6 +445,7 @@ static void optionsApply() {
     g_blockOutline = g_optionValueIdx[CAT_GAME][ROW_BLOCKOUTLINE];
     g_paperDoll = g_optionValueIdx[CAT_GAME][ROW_ANIMCHAR];
     g_autoJump     = g_optionValueIdx[CAT_CONTROLS][ROW_AUTOJUMP];
+    g_autoSwim     = g_optionValueIdx[CAT_CONTROLS][ROW_AUTOSWIM];
 #if defined(PLATFORM_ANDROID)
     extern int g_splitControls;
     g_splitControls = g_optionValueIdx[CAT_CONTROLS][5];
@@ -445,10 +457,6 @@ static void optionsApply() {
     g_vibrate   = g_optionValueIdx[CAT_CONTROLS][9];
     extern int g_blockToggle;
     g_blockToggle = g_optionValueIdx[CAT_CONTROLS][10];
-#endif
-#if defined(PLATFORM_3DS)
-    extern int g_circlePadPro;
-    g_circlePadPro = g_optionValueIdx[CAT_CONTROLS][5];
 #endif
     g_japaneseLayout = g_optionValueIdx[CAT_CONTROLS][ROW_JPLAYOUT];
     g_fpsCap30     = !g_optionValueIdx[CAT_GRAPHICS][ROW_FPSCAP30];
@@ -524,6 +532,13 @@ static void optionsApply() {
         chunkInitBrightRamp();
         if (g_worldBuilt) worldMarkAllDirty(&g_world);
     }
+#elif defined(PLATFORM_XBOX) || (defined(PLATFORM_WII) && !defined(PLATFORM_GC))
+    renderGxSetGamma(g_optionValueIdx[CAT_GRAPHICS][ROW_BRIGHTNESS] / 10.0f);
+    float wantGamma = 0.0f;
+    if (wantGamma != g_brightGamma) {
+        g_brightGamma = wantGamma;
+        chunkInitBrightRamp();
+    }
 #else
     float wantGamma = (g_optionValueIdx[CAT_GRAPHICS][ROW_BRIGHTNESS] / 10.0f) * BRIGHT_GAMMA_MAX;
     if (wantGamma != g_brightGamma) {
@@ -561,6 +576,9 @@ static void optionsSetDefaults() {
     if (g_lowMemPsp) g_optionValueIdx[CAT_GRAPHICS][ROW_CLOUDS] = 2;
 #if defined(PLATFORM_TV) && !defined(PLATFORM_GC)
     g_optionValueIdx[CAT_GRAPHICS][ROW_LEAVES] = 2;
+#endif
+#if defined(PLATFORM_PS2)
+    g_optionValueIdx[CAT_GRAPHICS][ROW_FPSCAP30] = 1;
 #endif
 #if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
     g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] = renderGxTvIsWide();
@@ -619,10 +637,6 @@ void optionsSave() {
 #if defined(PLATFORM_PS2)
 
             if (c == CAT_GRAPHICS && r == ROW_PROGRESSIVE) continue;
-#endif
-#if defined(PLATFORM_3DS)
-
-            if (c == CAT_CONTROLS && r == 5) continue;
 #endif
             fprintf(f, "%s=%d\n", g_optionRows[c][r].label, g_optionValueIdx[c][r]);
         }

@@ -10,6 +10,7 @@
 #include "world/entity/tripod_camera.h"
 #include "client/player/player_state.h"
 #include "world/level/world.h"
+#include "world/level/storage/level_storage.h"
 #include "world/level/dimension.h"
 #include "world/level/game_options.h"
 #include "client/achievements.h"
@@ -55,14 +56,17 @@ static Mob* nearbyTripodCamera() {
     static EntityList nearby;
     g_level.getEntitiesOfType(EntityTypes::IdTripodCamera,
                               g_level.player->bb.grow(2.5f, 2.5f, 2.5f), nearby);
+    Mob* busy = 0;
     for (size_t i = 0; i < nearby.size(); i++) {
         Entity* e = nearby[i];
         float dx = e->x - g_level.player->x;
         float dy = e->y - g_level.player->y;
         float dz = e->z - g_level.player->z;
-        if (dx * dx + dy * dy + dz * dz < 2.5f * 2.5f) return (Mob*)e;
+        if (dx * dx + dy * dy + dz * dz >= 2.5f * 2.5f) continue;
+        if (!((TripodCamera*)e)->activated) return (Mob*)e;
+        busy = (Mob*)e;
     }
-    return 0;
+    return busy;
 }
 
 static const int MAX_TRIPOD_CAMERAS = 4;
@@ -606,8 +610,16 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
                 const bool bare = armor && !g_level.player->getArmor(armor->getSlot());
                 sel->getItem()->use(sel, g_level.player, &g_world);
                 const bool worn = bare && g_level.player->getArmor(armor->getSlot());
-                if (worn || sel->count != count || sel->id != id || sel->data != aux)
+                if (worn || sel->count != count || sel->id != id || sel->data != aux) {
                     itemHandItemUsed();
+                    return;
+                }
+            }
+
+            const char* label = isCreative() ? gameModeCrosshairTarget().useLabel : 0;
+            if (label && !strcmp(label, "Take Picture")) {
+                Mob* near = nearbyTripodCamera();
+                if (near && near->playerInteract()) playerSwing();
             }
         }
     }
@@ -615,31 +627,38 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
 
 GameMode* g_gameMode = 0;
 
-void gameModeInit(int gameType) {
+void activeWorldSetGameMode(int gameType);
+
+static void gameModeMake(bool creative) {
     delete g_gameMode;
-    bool creative = (gameType == 1);
     g_gameMode = creative ? (GameMode*)new CreativeMode()
                           : (GameMode*)new SurvivalMode();
+}
+
+void gameModeInit(int gameType) {
+    bool creative = (gameType == 1);
+    gameModeMake(creative);
 
     g_level.player->inventory->reinit(creative);
     if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
     hintsInit(tutorial::tutorialMode());
 }
-
 bool gameModeIsCreative() {
     return g_gameMode && g_gameMode->isCreative();
 }
 
-void gameModeSetCreative(bool creative) {
-    if (!g_gameMode || g_gameMode->isCreative() != creative) {
-        delete g_gameMode;
-        g_gameMode = creative ? (GameMode*)new CreativeMode()
-                              : (GameMode*)new SurvivalMode();
-    }
+void gameModeSwitch(int gameType) {
+    const bool creative = gameType == 1;
+    if (!g_gameMode || g_gameMode->isCreative() == creative) return;
+    gameModeMake(creative);
     if (g_level.player && g_level.player->inventory)
         g_level.player->inventory->setCreative(creative);
     if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
+    LevelStorage::setActiveGameType(gameType);
+    activeWorldSetGameMode(gameType);
 }
+
+void gameModeSetCreative(bool creative) { gameModeSwitch(creative ? 1 : 0); }
 void gameModeShutdown() {
     delete g_gameMode; g_gameMode = 0;
 
@@ -724,6 +743,13 @@ static bool placementWouldWork(const ItemInstance* sel, const BlockHit& hit) {
     return tileMayPlace(&g_world, (unsigned char)tile, nx, ny, nz, hit.face, sel->data);
 }
 
+static const char* shutterLabel(const ItemInstance* sel) {
+    if (sel && (sel->id == ITEM_FISHING_ROD || sel->id == ITEM_CARROT_ON_A_STICK ||
+                sel->id == ITEM_BOAT || sel->id == ITEM_EYE_OF_ENDER)) return 0;
+    TripodCamera* near = (TripodCamera*)nearbyTripodCamera();
+    return near && !near->activated ? "Take Picture" : 0;
+}
+
 CrosshairTarget gameModeCrosshairTarget() {
     CrosshairTarget t = { 0, 0 };
     if (!g_worldBuilt || !g_level.player) return t;
@@ -732,6 +758,15 @@ CrosshairTarget gameModeCrosshairTarget() {
 
     if (g_level.player->isBlocking()) { t.useLabel = "Block"; return t; }
     if (g_level.player->isUsingItem()) { t.useLabel = "Release"; return t; }
+
+    const bool creative = g_gameMode && g_gameMode->isCreative();
+    if (creative && !(sel && sel->id == ITEM_CAMERA)) {
+        Entity* m = pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), true);
+        if (m && m->getEntityTypeId() == EntityTypes::IdTripodCamera && !((TripodCamera*)m)->activated) {
+            t.useLabel = "Take Picture";
+            return t;
+        }
+    }
     if (sel && sel->id == ITEM_BOW && BowItem::hasArrow(g_level.player)) {
         t.useLabel = "Draw";
     }
@@ -856,6 +891,7 @@ CrosshairTarget gameModeCrosshairTarget() {
 
     if (!hit.hit) {
         if (!t.useLabel && sel && sel->id == ITEM_FISHING_ROD) t.useLabel = "Use";
+        if (creative && !t.useLabel) t.useLabel = shutterLabel(sel);
         return t;
     }
     unsigned char id = worldBlock(&g_world, hit.x, hit.y, hit.z);
@@ -921,6 +957,7 @@ CrosshairTarget gameModeCrosshairTarget() {
                          sel->id == ITEM_SPAWN_EGG) &&
                  placementWouldWork(sel, hit))                         t.useLabel = "Place";
     }
+    if (creative && !t.useLabel) t.useLabel = shutterLabel(sel);
     return t;
 }
 
@@ -929,6 +966,7 @@ bool gameModeTouchBlocks() {
     ItemInstance* sel = g_worldBuilt && g_level.player ? g_level.player->inventory->getSelected() : 0;
     return sel && sel->getItem() && sel->getItem()->getUseAnimation() == 3;
 }
+static const char* touchVerb();
 unsigned int gameModeTouchButton(bool hold, bool* once) {
     if (!g_worldBuilt || !g_level.player) return BTN_LTRIGGER;
     s_hitPress = false;
@@ -940,6 +978,11 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
     if (e && e->getEntityTypeId() == EntityTypes::IdItemFrame) {
         if (once) *once = true;
         return hold ? BTN_RTRIGGER : pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), false) == e ? BTN_LTRIGGER : 0;
+    }
+
+    if (hold && e && pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), false) == e && touchVerb()) {
+        if (once) *once = true;
+        return BTN_LTRIGGER;
     }
     if (hold) {
 
@@ -968,16 +1011,23 @@ const char* gameModeTouchAction(unsigned int* btn) {
     if (const int r = gameModeTouchRide()) return kLeave[r - 1];
     if (!g_worldBuilt || !g_level.player || inputTouchAiming()) return 0;
     *btn = BTN_LTRIGGER;
+    if (const char* verb = touchVerb()) return verb;
+    const char* l = gameModeCrosshairTarget().useLabel;
+    return l && !strcmp(l, "Take Picture") ? l : 0;
+}
+
+static const char* touchVerb() {
     ItemInstance* sel = g_level.player->inventory->getSelected();
     if (sel && sel->isNull()) sel = 0;
     const char* l = gameModeCrosshairTarget().useLabel;
-    if (l && !strcmp(l, "Take Picture")) return l;
+    if (sel && sel->id == ITEM_CAMERA) return l && !strcmp(l, "Take Picture") ? l : 0;
     Entity* e = pickEntityOnViewRay(3.0f, blockDistOnViewRay(3.0f), false);
     if (!e) return sel && sel->id == ITEM_FISHING_ROD ? "Fish" : 0;
     const int type = e->getEntityTypeId();
     switch (type) {
+        case EntityTypes::IdTripodCamera: return l && !strcmp(l, "Take Picture") ? l : 0;
         case EntityTypes::IdVillager: return "Trade";
-        case EntityTypes::IdBoat: return "Board";
+        case EntityTypes::IdBoat: return sel && sel->id == ITEM_PAPER ? l : "Board";
         case EntityTypes::IdMinecart: return l;
         case EntityTypes::IdMushroomCow: if (l && sel && sel->id == ITEM_BOWL) return "Milk Stew"; break;
         case EntityTypes::IdWolf: case EntityTypes::IdOcelot: {

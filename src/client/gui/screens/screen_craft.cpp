@@ -68,10 +68,11 @@ static const CraftLayout k3x3 = {
     246.0f, 164.0f, 240.0f,
 };
 #if defined(PLATFORM_TV)
+
 static const CraftLayout k3x3Large = {
-    300.0f, 7, { 0, 43, 86, 129, 171, 214, 257 }, { 0 }, { 10, 0, 280, 0 }, 18.0f, 12, 0, 0,
-    { 7, 117 }, { 127, 166 }, 10.0f, 71.0f, 3, 18.0f, 18.0f, 1.0f, 26.0f, 84.0f, 40.0f, 59.0f, 45.0f,
-    { 0, 0, 111, 22 }, { 117, 0, 166, 0 }, 121.0f, 11.0f, 20.0f, 18.0f, { 121, 2, 158, 90 }, 0, 81.0f, 138.0f,
+    300.0f, 7, { 0, 43, 86, 129, 171, 214, 257 }, { 0 }, { 10, 0, 280, 0 }, 6.0f, 12, 0, 0,
+    { 5, 118 }, { 127, 168 }, 8.0f, 81.0f, 3, 20.0f, 20.0f, 0.0f, 30.0f, 86.0f, 47.0f, 62.0f, 53.0f,
+    { -1, 2, 114, 24 }, { 119, 0, 168, 0 }, 123.0f, 15.0f, 19.0f, 18.0f, { 123, 3, 160, 90 }, 0, 96.0f, 154.0f,
 };
 #endif
 static const CraftLayout k2x2 = {
@@ -90,20 +91,20 @@ static const CraftLayout k2x2 = {
 };
 #if defined(PLATFORM_TV)
 static const CraftLayout k2x2Large = {
-    300.0f, 6, { 0, 50, 100, 150, 200, 250 }, { 0 }, { 10, 0, 280, 0 }, 40.0f, 10, 0, 0,
-    { 7, 117 }, { 127, 166 }, 10.0f, 71.0f, 2, 18.0f, 18.0f, 12.0f, 35.0f, 84.0f, 40.0f, 59.0f, 45.0f,
-    { 0, 0, 111, 22 }, { 117, 0, 166, 0 }, 121.0f, 11.0f, 20.0f, 18.0f, { 121, 2, 158, 90 }, 0, 81.0f, 138.0f,
+    280.0f, 6, { 0, 47, 93, 140, 187, 233 }, { 0 }, { 10, 0, 260, 0 }, 10.0f, 10, 0, 0,
+    { 5, 98 }, { 107, 168 }, 8.0f, 81.0f, 2, 20.0f, 20.0f, 0.0f, 33.0f, 66.0f, 40.0f, 42.0f, 46.0f,
+    { -1, 2, 94, 24 }, { 99, 0, 168, 0 }, 103.0f, 15.0f, 19.0f, 18.0f, { 103, 3, 160, 90 }, 0, 96.0f, 154.0f,
 };
 #endif
 
 static const float BOX_PITCH = 39.0f;
-UI_DIM(BOX_Y, UI_BIG ? 41.0f : 82.0f);
+UI_DIM(BOX_Y, UI_BIG ? 48.0f : 82.0f);
 static const float BOX_H = 40.0f;
 UI_DIM(HK, UI_BIG ? 0.5f : 1.0f);
-UI_DIM(BODY_Y, UI_BIG ? 22.0f : 48.0f);
-UI_DIM(PANEL_H, UI_BIG ? 165.0f : 284.0f);
-UI_DIM(INSET_Y, UI_BIG ? 68.0f : 134.0f);
-UI_DIM(INSET_H, UI_BIG ? 91.0f : 138.0f);
+UI_DIM(BODY_Y, UI_BIG ? 26.0f : 48.0f);
+UI_DIM(PANEL_H, UI_BIG ? 179.0f : 284.0f);
+UI_DIM(INSET_Y, UI_BIG ? 81.0f : 134.0f);
+UI_DIM(INSET_H, UI_BIG ? 93.0f : 138.0f);
 UI_DIM(INV_CELL, UI_BIG ? 18.0f : 22.0f);
 
 enum Panel { PANEL_INVENTORY, PANEL_DESCRIPTION, PANEL_INGREDIENTS };
@@ -129,7 +130,7 @@ static const CraftLayout& L() {
 static float P(float v) { return UI_BIG ? v : floorf(v * LCE_K + 0.5f); }
 [[maybe_unused]] static float outBox() { return UI_BIG ? 26.0f : P(50); }
 
-UI_DIM(ROW_PITCH, UI_BIG ? 22.0f : 38.0f);
+UI_DIM(ROW_PITCH, UI_BIG ? (s_size == Recipe::SIZE_3X3 ? 24.0f : 26.0f) : 38.0f);
 UI_DIM(ROW_BOX, ROW_PITCH);
 UI_DIM(ROW_ICON, UI_BIG ? 16.0f : 32.0f);
 static float panelW() { const CraftLayout& l = L(); return 2.0f * P(l.boxX0) + l.maxH * ROW_PITCH; }
@@ -424,9 +425,9 @@ static void exclaim(MenuState& s, float x, float y, float box, bool big) {
 static void item(MenuState& s, const ItemInstance& it, float x, float y, float box, float icon,
                  bool faded, bool count) {
     if (it.isNull()) return;
-    ItemInstance shown(it.id, count ? it.count : 1, it.data < 0 ? 0 : it.data);
     float ix = floorf(x + (box - icon) / 2.0f), iy = floorf(y + (box - icon) / 2.0f);
-    drawGuiItem(s.font, shown, ix, iy, icon, faded ? 0x84FFFFFFu : 0xFFFFFFFFu, count);
+
+    drawGuiItem(s.font, it, ix, iy, icon, faded ? 0x84FFFFFFu : 0xFFFFFFFFu, count);
 }
 
 static void wrapped(MenuState& s, const char* text, float x, float y, float w, float h, bool centre) {
@@ -581,7 +582,7 @@ void LceCraftScreen::renderContent(MenuState& s) {
                Y - lift + floorf((faceT + faceB - ic.h * HK) / 2.0f), ic.w * HK, ic.h * HK);
     }
 
-    lceDrawLabel(s, X + PX(l.groupName[0]), Y + TH + LCE_TITLE_Y, PX(l.groupName[2]), 8.0f,
+    lceDrawLabel(s, X + PX(l.groupName[0]), Y + TH + (UI_BIG ? 8.0f : LCE_TITLE_Y), PX(l.groupName[2]), 8.0f,
                  kGroupName[s_groups[s_tab]], LCE_ALIGN_CENTRE);
 
     const float rowY = YB + P(BOX_Y);
@@ -605,7 +606,7 @@ void LceCraftScreen::renderContent(MenuState& s) {
 
         if (h == s_h && sl.n > 1) {
             sprite(s, kVUp, bx + floorf((ROW_BOX - kVUp.w * HK) / 2.0f), rowY - 2.0f - kVUp.h * HK, kVUp.w * HK, kVUp.h * HK);
-            sprite(s, kVDown, bx + floorf((ROW_BOX - kVDown.w * HK) / 2.0f), rowY + ROW_BOX + 2.0f * HK, kVDown.w * HK, kVDown.h * HK);
+            sprite(s, kVDown, bx + floorf((ROW_BOX - kVDown.w * HK) / 2.0f), rowY + ROW_BOX + 2.0f, kVDown.w * HK, kVDown.h * HK);
         }
     }
 
@@ -632,7 +633,8 @@ void LceCraftScreen::renderContent(MenuState& s) {
             if (info) item(s, info->grid[c], cx, cy, P(l.inCell), UI_BIG ? 16.0f : P(l.inCell - 6), false, false);
             if (miss) exclaim(s, cx, cy, l.inCell, false);
         }
-    sprite(s, kArrow, gx + PX(l.arrowX), gy + P(l.arrowY) + (UI_BIG ? 0.0f : 5.0f), UI_BIG ? 22.0f : 33.0f, UI_BIG ? 15.0f : 22.0f);
+    sprite(s, kArrow, gx + PX(l.arrowX), gy + P(l.arrowY) + (UI_BIG ? 0.0f : 5.0f), UI_BIG ? 22.0f : 33.0f, UI_BIG ? 15.0f : 22.0f,
+           UI_BIG ? 0x4AFFFFFFu : 0xFFFFFFFFu);
     {
         float ox = gx + PX(l.outX), oy = gy + P(l.outY);
         bool red = info && !info->canMake;

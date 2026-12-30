@@ -26,6 +26,7 @@ bool fatFormat(unsigned int sectors, bool (*write)(unsigned int sector, unsigned
 const char* gcAssetBase();
 const char* gcSaveBase();
 bool gcCanSave();
+const char* gcNoSaveWhy();
 unsigned int gcSaveFree();
 
 void gcWriteLater(const char* path, char* text, unsigned int size);

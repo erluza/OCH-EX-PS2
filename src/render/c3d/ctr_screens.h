@@ -22,6 +22,7 @@ void ctrGameLook(float* x, float* y);
 bool ctrGameWalk(unsigned char* x, unsigned char* y);
 bool ctrPlaying();
 bool ctrMenuJump();
+bool ctrFrameUnseen();
 int  ctrDragRows(float* x, float* y);
 void ctrDragTake();
 bool ctrTapped();

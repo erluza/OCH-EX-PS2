@@ -4,6 +4,7 @@
 #include "world/level/dimension.h"
 
 #include <stdlib.h>
+#include <new>
 #include <string.h>
 
 #define LIGHT_PLANES (2 * (w->cols >> 8) * WORLD_H)
@@ -17,7 +18,7 @@ bool lightAlloc(World* w) {
     w->lightFreeHead     = LP_ALL0;
     w->lightOomDrops     = 0;
 
-    w->lightIdx = (unsigned short*)malloc((size_t)LIGHT_PLANES * sizeof(unsigned short));
+    w->lightIdx = new (std::nothrow) unsigned short[LIGHT_PLANES];
     if (!w->lightIdx) return false;
 
     for (int i = 0; i < LIGHT_PLANES; i++) w->lightIdx[i] = LP_ALL0;
@@ -31,7 +32,7 @@ void lightFree(World* w) {
     w->lightPagesUsed    = 0;
     w->lightPagesAlloced = 0;
     w->lightFreeHead     = LP_ALL0;
-    if (w->lightIdx) { free(w->lightIdx); w->lightIdx = 0; }
+    if (w->lightIdx) { delete[] w->lightIdx; w->lightIdx = 0; }
 }
 
 void lightClearAll(World* w) {

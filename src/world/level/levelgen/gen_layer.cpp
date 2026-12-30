@@ -1,3 +1,4 @@
+#include <new>
 #include "world/level/levelgen/gen_layer.h"
 #include "world/level/levelgen/gen_biome.h"
 
@@ -9,20 +10,20 @@ namespace gen {
 
 IntArena* Layer::arena = 0;
 
-IntArena::~IntArena() { releaseAll(); free(buf); }
+IntArena::~IntArena() { releaseAll(); delete[] buf; }
 
 int* IntArena::allocate(int n) {
     if (used + n > cap) {
         if (used == 0) {
             int ncap = cap ? cap : 16384;
             while (ncap < n) ncap *= 2;
-            int* nb = (int*)malloc((size_t)ncap * sizeof(int));
+            int* nb = new (std::nothrow) int[ncap];
             if (!nb) return 0;
-            free(buf);
+            delete[] buf;
             buf = nb;
             cap = ncap;
         } else {
-            int* o = (int*)malloc((size_t)n * sizeof(int));
+            int* o = new (std::nothrow) int[n];
             if (!o) return 0;
             if (nOverflow < MAX_OVERFLOW) overflow[nOverflow++] = o;
             overflowInts += n;
@@ -37,14 +38,14 @@ int* IntArena::allocate(int n) {
 }
 
 void IntArena::releaseAll() {
-    for (int i = 0; i < nOverflow; i++) free(overflow[i]);
+    for (int i = 0; i < nOverflow; i++) delete[] overflow[i];
     nOverflow = 0;
     overflowInts = 0;
     used = 0;
 
     if (peak > cap) {
-        free(buf);
-        buf = (int*)malloc((size_t)peak * sizeof(int));
+        delete[] buf;
+        buf = new (std::nothrow) int[peak];
         cap = buf ? peak : 0;
     }
 }

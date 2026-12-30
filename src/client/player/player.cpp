@@ -1,5 +1,6 @@
 
 #include "platform/input.h"
+#include <algorithm>
 #include "client/achievements.h"
 #include "world/level/game_options.h"
 #include "client/renderer/entity/ender_dragon_renderer.h"
@@ -295,6 +296,20 @@ void playerHoldBack(LocalPlayer* pl, float ox, float oy, float oz, float oslide,
     }
 }
 
+static bool s_lookLive = false;
+static float s_lookAhead = 0.0f;
+void playerLookLate() {
+    extern bool g_looseSticks;
+    if (!g_looseSticks || !s_lookLive || !g_level.player) return;
+    s_lookLive = false;
+    InputPad pad;
+    inputSticks(&pad);
+    s_lookAhead = (nowSeconds() - g_timerLast) * TICKS_PER_SECOND;
+    if (s_lookAhead < 0.0f) s_lookAhead = 0.0f;
+    if (s_lookAhead > 2.0f) s_lookAhead = 2.0f;
+    g_level.player->stickFrame(pad.lx, pad.ly, pad.rx, pad.ry, s_lookAhead);
+}
+
 static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned char ly,
                      unsigned char rx = 128, unsigned char ry = 128) {
 
@@ -311,7 +326,8 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 
     if (g_level.player) soundSetListener(g_level.player->x, g_level.player->y, g_level.player->z);
     g_timerPassed += passed * TICKS_PER_SECOND;
-    if (g_level.player) g_level.player->stickFrame(lx, ly, rx, ry, passed * TICKS_PER_SECOND);
+    if (g_level.player) g_level.player->stickFrame(lx, ly, rx, ry, std::max(0.0f, passed * TICKS_PER_SECOND - s_lookAhead));
+    s_lookAhead = 0.0f;
     int ticks = (int)g_timerPassed;
     g_timerPassed -= ticks;
     if (ticks > MAX_TICKS_PER_UPDATE) ticks = MAX_TICKS_PER_UPDATE;
@@ -384,6 +400,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 }
 
 void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
+    s_lookLive = false;
 
     static unsigned int s_swallow = 0;
     static bool s_uiOwned = false;
@@ -676,6 +693,7 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
     gameModeHandleInput(pressed, pad.buttons);
 
     runTicks(s, pad.buttons, pad.lx, pad.ly, pad.rx, pad.ry);
+    s_lookLive = true;
 }
 
 void playerSpawnEnsure() {

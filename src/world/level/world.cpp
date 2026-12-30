@@ -14,6 +14,7 @@
 #include "world/level/levelgen/Random.h"
 
 #include <stdlib.h>
+#include <new>
 #include <string.h>
 
 #define WORLDGEN_PROFILE 0
@@ -80,12 +81,12 @@ bool worldAllocArrays(World* w) {
     blockAlloc(w);
 
     w->cols = w->slotN * w->slotN * 256;
-    w->dataCol = (unsigned char**)calloc((size_t)w->cols, sizeof(unsigned char*));
+    w->dataCol = new (std::nothrow) unsigned char*[w->cols]();
     w->dataPages = 0;
 
     bool lightOk = lightAlloc(w);
-    w->heightmap = (unsigned char*)malloc((size_t)w->cols);
-    w->rainHeight = (unsigned char*)malloc((size_t)w->cols);
+    w->heightmap = new (std::nothrow) unsigned char[w->cols];
+    w->rainHeight = new (std::nothrow) unsigned char[w->cols];
     if (!w->dataCol || !lightOk || !w->heightmap || !w->rainHeight) {
 
         worldFree(w);
@@ -104,6 +105,7 @@ bool worldAllocArrays(World* w) {
     g_skyDarkenF = 0.0f;
     w->tickNextTickList.clear();
     w->tickSet.clear();
+    worldClearTileEvents();
     w->tickC = 0;
     w->lightQueue.clear();
     lightQueuesReserve(w);
@@ -286,13 +288,14 @@ void worldFree(World* w) {
 
         for (int i = 0; i < w->cols; i++)
             if (w->dataCol[i]) free(w->dataCol[i]);
-        free(w->dataCol); w->dataCol = 0; w->dataPages = 0;
+        delete[] w->dataCol; w->dataCol = 0; w->dataPages = 0;
     }
     lightFree(w);
-    if (w->heightmap) { free(w->heightmap); w->heightmap = 0; }
-    if (w->rainHeight) { free(w->rainHeight); w->rainHeight = 0; }
+    if (w->heightmap) { delete[] w->heightmap; w->heightmap = 0; }
+    if (w->rainHeight) { delete[] w->rainHeight; w->rainHeight = 0; }
     w->tickNextTickList.clear();
     w->tickSet.clear();
+    worldClearTileEvents();
     w->tickC = 0;
     w->lightQueue.clear();
 

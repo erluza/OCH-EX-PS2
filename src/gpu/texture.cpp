@@ -52,7 +52,7 @@ unsigned int g_textureFailHeapBig  = 0;
 static unsigned int probeLargestBlock(void) {
 
     for (unsigned int sz = 1u << 24; sz >= 4096u; sz >>= 1) {
-        void* p = malloc(sz);
+        void* volatile p = malloc(sz);
         if (p) { free(p); return sz; }
     }
     return 0;
@@ -115,6 +115,11 @@ static inline unsigned short pack16(const unsigned char* s, int psm) {
     return (unsigned short)(((s[2] >> 3) << 11) | ((s[1] >> 2) << 5) | (s[0] >> 3));
 }
 
+#define TEX_BORROW (defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX))
+#if TEX_BORROW
+void* chunkMeshBorrow(size_t n);
+void chunkMeshFree(void* p);
+#endif
 static void* texAlloc(bool wantVram, size_t bytes, bool* gotVram) {
 #if !TEXTURE_USE_VRAM
     wantVram = false;
@@ -123,13 +128,24 @@ static void* texAlloc(bool wantVram, size_t bytes, bool* gotVram) {
         if (void* v = g_renderer.TextureMemAlloc((unsigned int)bytes)) { *gotVram = true; return v; }
     }
     *gotVram = false;
-    return memalign(64, bytes);
+    void* p = memalign(64, bytes);
+#if TEX_BORROW
+    if (!p) p = chunkMeshBorrow(bytes);
+#endif
+    return p;
 }
 
 static void texFree(bool vram, void* p) {
     if (!p) return;
     if (vram) g_renderer.TextureMemFree(p);
-    else { g_renderer.TextureForget(p); free(p); }
+    else {
+        g_renderer.TextureForget(p);
+#if TEX_BORROW
+        chunkMeshFree(p);
+#else
+        free(p);
+#endif
+    }
 }
 
 struct PreFile { char path[96]; unsigned char* data; unsigned int size; };

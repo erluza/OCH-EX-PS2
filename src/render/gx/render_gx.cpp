@@ -19,6 +19,8 @@ unsigned int g_vcSameRefresh, g_vcDrops, g_postLate, g_listBadFinish, g_listBadF
 unsigned int g_guStompPhase, g_guStompWhat, g_guStompCount, g_guRepairCount;
 unsigned int g_frameAllocFails, g_frameAllocListFails, g_frameAllocNull, g_drawLiveHits, g_drawLiveDrv;
 void chunkMeshFree(void* p);
+void* chunkMeshBorrowOrAsk(size_t n);
+unsigned int g_texNoRoom;
 unsigned int g_deferStalls, g_callCanaryBroken, g_listPeakBytes, g_listOverruns;
 int g_vcLast, g_vcMin, g_vcMax, g_listBadFinishRet;
 
@@ -152,6 +154,8 @@ struct GxTex {
 std::vector<GxTex> s_texCache;
 const unsigned int TEX_IDLE_FRAMES = 1800;
 
+const int TEX_KEEP_BYTES = 256 * 1024;
+
 int bitsPerTexel(int fmt) {
     switch (fmt) {
         case TEX_FMT_8888: case TEX_FMT_T32: return 32;
@@ -277,7 +281,7 @@ void tileDirty(GxTex& e) {
 }
 void dropIdle(unsigned int idle) {
     for (size_t i = 0; i < s_texCache.size();) {
-        if (s_frameId - s_texCache[i].usedFrame > idle) {
+        if (s_frameId - s_texCache[i].usedFrame > idle && textureBytes(s_texCache[i].src) < TEX_KEEP_BYTES) {
             s_freeLater.push_back(s_texCache[i].data);
             s_texCache[i] = s_texCache.back();
             s_texCache.pop_back();
@@ -288,6 +292,7 @@ void dropIdle(unsigned int idle) {
 bool bindTexture() {
     if (!s_tex.px[0]) return false;
     for (int l = 1; l <= s_tex.levels; l++) if (!s_tex.px[l]) s_tex.levels = l - 1;
+    int levels = s_tex.levels;
     unsigned char* data = 0;
     if (inArena(s_tex.px[0])) {
         data = (unsigned char*)arenaAlloc(textureBytes(s_tex));
@@ -299,22 +304,29 @@ bool bindTexture() {
         }
         GX_InvalidateTexAll();
     } else {
+
         const unsigned int ph = palHash(s_tex);
         GxTex* t = 0;
         for (GxTex& e : s_texCache)
             if (e.src.px[0] == s_tex.px[0] && e.src.fmt == s_tex.fmt && e.src.w[0] == s_tex.w[0] && e.src.h[0] == s_tex.h[0] &&
-                e.src.levels == s_tex.levels && e.src.swizzled == s_tex.swizzled && e.palHash == ph) { t = &e; break; }
-        if (!t) {
+                e.src.swizzled == s_tex.swizzled && e.palHash == ph) { t = &e; break; }
+        if (!t || t->src.levels < s_tex.levels) {
             GxTex n;
             memset(&n, 0, sizeof n);
             n.src = s_tex;
             n.palHash = ph;
             n.data = (unsigned char*)memalign(32, textureBytes(s_tex));
-            if (!n.data) { dropIdle(2); return false; }
-            for (int l = 0; l <= s_tex.levels; l++) n.y1[l] = s_tex.h[l];
-            n.dirty = true;
-            s_texCache.push_back(n);
-            t = &s_texCache.back();
+            if (!n.data) n.data = (unsigned char*)chunkMeshBorrowOrAsk(textureBytes(s_tex));
+            if (n.data) {
+                for (int l = 0; l <= s_tex.levels; l++) n.y1[l] = s_tex.h[l];
+                n.dirty = true;
+                if (t) { s_freeLater.push_back(t->data); *t = n; }
+                else { s_texCache.push_back(n); t = &s_texCache.back(); }
+            } else {
+                g_texNoRoom++;
+                if (!t) { dropIdle(2); return false; }
+                levels = t->src.levels;
+            }
         }
         t->src.pal = s_tex.pal;
         t->usedFrame = s_frameId;
@@ -322,12 +334,12 @@ bool bindTexture() {
         data = t->data;
     }
     static const u8 kMin[8] = { GX_NEAR, GX_LINEAR, GX_NEAR, GX_LINEAR, GX_NEAR_MIP_NEAR, GX_LIN_MIP_NEAR, GX_NEAR_MIP_LIN, GX_LIN_MIP_LIN };
-    const bool mips = s_tex.levels > 0;
+    const bool mips = levels > 0;
     const auto pow2 = [](int n) { return (n & (n - 1)) == 0; };
     const u8 wrapS = s_clamp || !pow2(s_tex.w[0]) ? GX_CLAMP : GX_REPEAT, wrapT = s_clamp || !pow2(s_tex.h[0]) ? GX_CLAMP : GX_REPEAT;
     GXTexObj o;
     GX_InitTexObj(&o, data, s_tex.w[0], s_tex.h[0], gxFormat(s_tex.fmt), wrapS, wrapT, mips ? GX_TRUE : GX_FALSE);
-    const float maxLod = (float)s_tex.levels, lod = s_lodValue < 0 ? 0 : s_lodValue > maxLod ? maxLod : s_lodValue;
+    const float maxLod = (float)levels, lod = s_lodValue < 0 ? 0 : s_lodValue > maxLod ? maxLod : s_lodValue;
     GX_InitTexObjLOD(&o, mips ? kMin[s_minFilter & 7] : (s_minFilter & 1) ? GX_LINEAR : GX_NEAR, (s_magFilter & 1) ? GX_LINEAR : GX_NEAR,
                      mips && s_lodConst ? lod : 0.0f, mips ? (s_lodConst ? lod : maxLod) : 0.0f,
                      s_lodConst ? 0.0f : s_lodValue < -4.0f ? -4.0f : s_lodValue > 3.99f ? 3.99f : s_lodValue, GX_DISABLE, GX_DISABLE, GX_ANISO_1);
@@ -974,8 +986,81 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     Clear(CLEAR_COLOUR | CLEAR_DEPTH);
     return true;
 }
+#if !defined(PLATFORM_GC)
+
+static float s_gammaExp = 1;
+void renderGxSetGamma(float slider) { s_gammaExp = 1.0f / (slider * 1.5f + 0.5f); }
+static void gammaPass() {
+    static unsigned char* s_plane[3] = { 0, 0, 0 };
+    alignas(32) static u16 s_curve[256];
+    static float s_curveExp = 0;
+    if (s_gammaExp == 1) return;
+    if (!s_plane[0]) {
+        unsigned char* const p = (unsigned char*)memalign(32, 3 * FBW * FBH);
+        if (!p) return;
+        DCInvalidateRange(p, 3 * FBW * FBH);
+        for (int c = 0; c < 3; c++) s_plane[c] = p + c * FBW * FBH;
+    }
+    if (s_curveExp != s_gammaExp) {
+        s_curveExp = s_gammaExp;
+        for (int i = 0; i < 256; i++) s_curve[i] = 0xFF00 | (u16)(powf(i / 255.0f, s_curveExp) * 255 + 0.5f);
+        DCFlushRange(s_curve, sizeof s_curve);
+    }
+    static const u32 kCopy[3] = { GX_CTF_R8, GX_CTF_G8, GX_CTF_B8 };
+    GX_SetCopyFilter(GX_FALSE, s_tv->sample_pattern, GX_FALSE, 0);
+    s_filterSet = -1;
+    GX_SetTexCopySrc(0, 0, FBW, FBH);
+    for (int c = 0; c < 3; c++) {
+        GX_SetTexCopyDst(FBW, FBH, kCopy[c], GX_FALSE);
+        GX_CopyTex(s_plane[c], GX_FALSE);
+    }
+    GX_PixModeSync();
+    GX_InvalidateTexAll();
+    GXTlutObj curve;
+    GX_InitTlutObj(&curve, s_curve, GX_TL_IA8, 256);
+    GX_LoadTlut(&curve, GX_TLUT0);
+
+    Mtx44 pm;
+    Mtx mv;
+    guOrtho(pm, 0, FBH, 0, FBW, 0, 1);
+    guMtxIdentity(mv);
+    GX_LoadProjectionMtx(pm, GX_ORTHOGRAPHIC);
+    GX_LoadPosMtxImm(mv, GX_PNMTX0);
+    GX_SetViewport(0, 0, FBW, FBH, 0, 1);
+    GX_SetFog(GX_FOG_NONE, 0, 1, 0.1f, 1, gxColour(0));
+    applyChannels(false, false);
+    GX_SetNumTexGens(1);
+    GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+    applyTev(true, GX_TEV_SWAP0, false);
+    GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_C0, GX_CC_ZERO);
+    GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
+    GX_SetCullMode(GX_CULL_NONE);
+    setVtxMode(0);
+    for (int c = 0; c < 3; c++) {
+        GXTexObj o;
+        GX_InitTexObjCI(&o, s_plane[c], FBW, FBH, GX_TF_CI8, GX_CLAMP, GX_CLAMP, GX_FALSE, GX_TLUT0);
+        GX_InitTexObjLOD(&o, GX_NEAR, GX_NEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+        GX_LoadTexObj(&o, GX_TEXMAP0);
+        GX_SetTevColor(GX_TEVREG0, gxColour(0xFF000000u | 0xFFu << (8 * c)));
+        GX_SetBlendMode(c ? GX_BM_BLEND : GX_BM_NONE, GX_BL_ONE, c ? GX_BL_ONE : GX_BL_ZERO, GX_LO_CLEAR);
+        GX_Begin(GX_QUADS, FMT_STREAM, 4);
+        for (int i = 0; i < 4; i++) {
+            const float u = i == 1 || i == 2, v = i >= 2;
+            GX_Position3f32(u * FBW, v * FBH, 0);
+            GX_Color4u8(255, 255, 255, 255);
+            GX_TexCoord2f32(u, v);
+        }
+        GX_End();
+    }
+}
+#endif
+
 void Renderer::EndFrame() {
     GX_SetScissor(0, 0, FBW, FBH);
+#if !defined(PLATFORM_GC)
+    gammaPass();
+#endif
     GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
     GX_SetColorUpdate(GX_TRUE);
     const int soft = s_deflicker && !(s_tv->viTVMode & VI_NON_INTERLACE);
