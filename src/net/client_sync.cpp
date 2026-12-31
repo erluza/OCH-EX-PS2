@@ -283,6 +283,8 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             handle_entity_look_rel_move(ev.entityLookRelMove); break;
         case proto47::SessionEventKind::entity_head_look:
             handle_entity_head_look(ev.entityHeadLook); break;
+        case proto47::SessionEventKind::entity_status:
+            handle_entity_status(ev.entityStatus); break;
         case proto47::SessionEventKind::destroy_entities:
             handle_destroy_entities(ev.destroyEntities); break;
         case proto47::SessionEventKind::player_list_item:
@@ -748,6 +750,21 @@ void RemoteClient::handle_entity_head_look(const proto47::EntityHeadLookPacket& 
     if (it == remote_entities_.end() || !it->second) return;
     ::Entity* e = it->second;
     e->yRot = protoYawToDeg(pkt.yaw);
+}
+
+void RemoteClient::handle_entity_status(const proto47::EntityStatusPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    // We only store Player/Mob entities in remote_entities_.
+    ::Mob* m = static_cast<::Mob*>(e);
+    if (pkt.status == 2) { // hurt
+        m->hurtTime = 10;
+        m->hurtDuration = 10;
+    } else if (pkt.status == 3) { // dead
+        m->hurtTime = 10;
+        m->deathTime = 1;
+    }
 }
 
 void RemoteClient::handle_player_list_item(const proto47::PlayerListItemPacket& pkt) {

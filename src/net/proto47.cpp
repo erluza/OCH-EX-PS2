@@ -1073,6 +1073,15 @@ ReadResult<EntityHeadLookPacket> decode_entity_head_look(ByteReader& r) noexcept
     return {pkt, WireError::ok};
 }
 
+ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept {
+    EntityStatusPacket pkt{};
+    const auto id = r.read_i32(); if (!id.ok()) return {pkt, id.error};
+    const auto st = r.read_u8(); if (!st.ok()) return {pkt, st.error};
+    pkt.entity_id = id.value;
+    pkt.status = st.value;
+    return {pkt, WireError::ok};
+}
+
 ReadResult<DestroyEntitiesPacket> decode_destroy_entities(ByteReader& r) noexcept {
     DestroyEntitiesPacket pkt{};
     const auto count = r.read_varint(); if (!count.ok()) return {pkt, count.error};

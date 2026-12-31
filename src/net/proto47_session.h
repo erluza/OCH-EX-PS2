@@ -56,6 +56,7 @@ enum class SessionEventKind : std::uint8_t {
     entity_look,
     entity_look_rel_move,
     entity_head_look,
+    entity_status,
     destroy_entities,
     player_list_item,
     open_window,
@@ -100,6 +101,7 @@ struct SessionEvent {
     EntityLookPacket entityLook{};
     EntityLookRelMovePacket entityLookRelMove{};
     EntityHeadLookPacket entityHeadLook{};
+    EntityStatusPacket entityStatus{};
     DestroyEntitiesPacket destroyEntities{};
     PlayerListItemPacket playerList{};
     OpenWindowPacket openWindow{};

@@ -247,6 +247,7 @@ private:
     void handle_entity_look(const proto47::EntityLookPacket& pkt);
     void handle_entity_look_rel_move(const proto47::EntityLookRelMovePacket& pkt);
     void handle_entity_head_look(const proto47::EntityHeadLookPacket& pkt);
+    void handle_entity_status(const proto47::EntityStatusPacket& pkt);
     void handle_destroy_entities(const proto47::DestroyEntitiesPacket& pkt);
     void handle_player_list_item(const proto47::PlayerListItemPacket& pkt);
 };

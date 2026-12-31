@@ -516,9 +516,10 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             (void)collected; (void)collector; return SessionStatus::ok;
         }
         case 0x1A: { // Entity Status
-            const auto id = reader.read_i32(); if (!id.ok()) return SessionStatus::protocol_error;
-            const auto status = reader.read_u8(); if (!status.ok()) return SessionStatus::protocol_error;
-            (void)id; (void)status; return SessionStatus::ok;
+            const auto s = decode_entity_status(reader);
+            if (!s.ok()) { last_error_ = "bad entity status"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_status; ev.entityStatus = s.value; push_event(std::move(ev));
+            return SessionStatus::ok;
         }
         case 0x09: {  // Held Item Change
             const auto h = decode_held_item_change(reader);
