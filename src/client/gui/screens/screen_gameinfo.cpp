@@ -583,7 +583,7 @@ void GameInfoScreen::renderContent(MenuState& s) {
             lceCheckRow(PANEL_X + OPT_PAD, y0 + i * LCE_CHECK_H, rowLabel(rows[i]), *rowValue(rows[i]), s_sel == i);
     } else {
 #if defined(PLATFORM_PS2)
-        lceLogoMain();
+        lceLogo();
         const float hx = 142.0f, hy = 32.0f, hw = 196.0f, hh = 208.0f;
         const float rx = hx + 8.0f, rw = hw - 16.0f;
         lcePanel(hx, hy, hw, hh);

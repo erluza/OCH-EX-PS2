@@ -315,7 +315,6 @@ static inline int lightEmit(unsigned char id)     { return Tile::tiles[id]->ligh
 
 static inline unsigned char rotFaceMask(unsigned char id) { return Tile::tiles[id]->rotFaceMask; }
 
-extern unsigned int g_brightColor[16];
 extern float g_brightRamp[16];
 // Legacy Look / Heritage gamma (PS2 Graphics "Gamma", default ON): the
 // render-side copies carry pow(c, 1/1.7) while gameplay queries keep the
@@ -421,7 +420,6 @@ static inline unsigned int mulColor(unsigned int a, unsigned int b) {
 }
 
 #define LIGHT_KEY_LIT 0xFF
-extern unsigned int g_brightColor[16];
 static inline unsigned int lightKeyColor(int key) {
     return key == LIGHT_KEY_LIT ? g_brightRenderColor[15] : (((unsigned int)key << 24) | 0x00FFFFFFu);
 }

@@ -770,7 +770,6 @@ static void netRemoteFrame() {
 
 
 // Minimal split-screen stubs (upstream 2.2.1 split-screen integration pending).
-int g_splitVertical = 0;
 bool splitDrawAll(MenuState& /*s*/) { return false; }
 int main(int argc, char* argv[]) {
     Item::initItems();

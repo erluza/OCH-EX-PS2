@@ -1083,3 +1083,10 @@ static const char* touchVerb() {
     return 0;
 }
 #endif
+
+
+bool gameModeIsCreative() { return g_gameMode && g_gameMode->isCreative(); }
+void gameModeSetCreative(bool creative) {
+    if (creative == gameModeIsCreative()) return;
+    gameModeSwitch(creative ? 1 : 0);
+}

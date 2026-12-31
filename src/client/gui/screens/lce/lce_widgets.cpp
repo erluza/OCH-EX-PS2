@@ -374,16 +374,17 @@ static float textY(float y, float boxH, float scale) {
     return lceSnap(y + (boxH - LCE_TEXT_H * clampScale(scale)) * 0.5f);
 }
 
-void lceButton(float x, float y, const char* label, bool focused, bool enabled) {
-    if (enabled) PC_WIDGET(x, y, LCE_BTN_W, LCE_BTN_H, focused, PC_WIDGET_BUTTON);
+void lceButton(float x, float y, const char* label, bool focused, bool enabled,
+               float w, float h) {
+    if (enabled) PC_WIDGET(x, y, w, h, focused, PC_WIDGET_BUTTON);
     focused = menuFocusShown(focused);
 
-    if (!enabled)     lceBlitTiledX(LA_BTN_NORM, x, y, LCE_BTN_W, 4.0f, 0xFF787878u);
-    else if (focused) lceBlitTiledX(LA_BTN_OVER, x, y, LCE_BTN_W, 4.0f, LCE_WHITE);
-    else              lceBlitTiledX(LA_BTN_NORM, x, y, LCE_BTN_W, 4.0f, LCE_WHITE);
+    if (!enabled)     lceBlitTiledX(LA_BTN_NORM, x, y, w, 4.0f, 0xFF787878u);
+    else if (focused) lceBlitTiledX(LA_BTN_OVER, x, y, w, 4.0f, LCE_WHITE);
+    else              lceBlitTiledX(LA_BTN_NORM, x, y, w, 4.0f, LCE_WHITE);
 
     unsigned int col = !enabled ? LCE_DISABLED : focused ? LCE_ACCENT : LCE_TEXT_COL;
-    lceTextFlatCentered(x + LCE_BTN_W * 0.5f, textY(y, LCE_BTN_H, LCE_TEXT_1),
+    lceTextFlatCentered(x + w * 0.5f, textY(y, h, LCE_TEXT_1),
                         label, col, LCE_TEXT_1);
 }
 

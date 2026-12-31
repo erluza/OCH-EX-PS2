@@ -2787,7 +2787,7 @@ void* Renderer::FrameAlloc(int bytes) { return arenaAlloc(bytes); }
 void* Renderer::FrameAllocPriority(int bytes) { return arenaAlloc(bytes); }
 void* Renderer::ListAlloc(int bytes) { return arenaAlloc(bytes); }
 unsigned int Renderer::FrameId() { return s_frameId; }
-void Renderer::UiSpare(int* x, int* y) { *x = VX0; *y = VY0; }
+void Renderer::UiSpare(int* x, int* y) { *x = VIEW_X; *y = VIEW_Y; }
 void Renderer::UiScale(float k) { s_uiK = k; }
 void Renderer::UiShift(int dx, int dy) { s_uiShift[0] = dx; s_uiShift[1] = dy; }
 void Renderer::UiFill(bool on) { s_uiFill = on; }

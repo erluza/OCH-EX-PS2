@@ -18,7 +18,7 @@
 #include "client/player/player.h"
 #include "net/client_sync.h"
 #include "client/gui/screens/menu.h"
-#include "client/gui/screens/lce/lce_container.h"
+#include "client/gui/screens/abstract_container_screen.h"
 #include "world/level/tile/tile_gui_hooks.h"
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/control_scheme.h"
