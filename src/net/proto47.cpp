@@ -1073,6 +1073,17 @@ ReadResult<EntityHeadLookPacket> decode_entity_head_look(ByteReader& r) noexcept
     return {pkt, WireError::ok};
 }
 
+ReadResult<EntityEquipmentPacket> decode_entity_equipment(ByteReader& r) noexcept {
+    EntityEquipmentPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto slot = r.read_i16(); if (!slot.ok()) return {pkt, slot.error};
+    const auto item = decode_slot(r); if (!item.ok()) return {pkt, item.error};
+    pkt.entity_id = id.value;
+    pkt.slot = slot.value;
+    pkt.item = item.value;
+    return {pkt, WireError::ok};
+}
+
 ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept {
     EntityStatusPacket pkt{};
     const auto id = r.read_i32(); if (!id.ok()) return {pkt, id.error};

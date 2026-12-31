@@ -498,11 +498,10 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             SessionEvent ev; ev.kind = SessionEventKind::time_update; ev.time = t.value; push_event(std::move(ev));
             return SessionStatus::ok;
         }
-        case 0x04: { // Entity Equipment (consume)
-            const auto id = reader.read_varint(); if (!id.ok()) { last_error_ = "bad entity equipment"; return SessionStatus::protocol_error; }
-            const auto slot = reader.read_i16(); if (!slot.ok()) { last_error_ = "bad entity equipment"; return SessionStatus::protocol_error; }
-            const auto item = decode_slot(reader); if (!item.ok()) { last_error_ = "bad entity equipment"; return SessionStatus::protocol_error; }
-            (void)id; (void)slot; (void)item;
+        case 0x04: { // Entity Equipment
+            const auto eq = decode_entity_equipment(reader);
+            if (!eq.ok()) { last_error_ = "bad entity equipment"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_equipment; ev.entityEquipment = eq.value; push_event(std::move(ev));
             return SessionStatus::ok;
         }
         case 0x0B: { // Animation (consume)
