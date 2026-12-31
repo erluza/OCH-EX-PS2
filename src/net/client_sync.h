@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "net/chunk_data.h"
@@ -24,6 +25,7 @@
 #include "net/proto47_session.h"
 
 struct World;
+class Entity;
 
 namespace och::net {
 
@@ -147,12 +149,34 @@ public:
     // with S07 Respawn followed by a fresh S08 position/look.
     void send_respawn_request();
 
+    // Sends C09 Held Item Change (hotbar slot 0-8).
+    void send_held_item_change(std::int16_t slot);
+
+    // Sends C0F Confirm Transaction (server S32 reply).
+    void send_confirm_transaction(std::uint8_t window_id, std::int16_t action_id, bool accepted);
+
+    // Sends C0D Close Window.
+    void send_close_window(std::uint8_t window_id);
+
+    // Sends C0E Click Window. action_id is auto-incremented.
+    void send_click_window(std::uint8_t window_id, std::int16_t slot,
+                           std::uint8_t button, std::uint8_t mode,
+                           const proto47::SlotData& clicked = {});
+
     // Pops one plain-text chat line, one newest health update, or one respawn
     // boundary observed since the previous frame.
     bool pop_chat(std::string* out);
     bool take_health(proto47::UpdateHealthPacket* out);
     bool take_respawn();
+    bool take_time(proto47::TimeUpdatePacket* out);
+    bool take_experience(proto47::SetExperiencePacket* out);
+    bool take_abilities(proto47::PlayerAbilitiesPacket* out);
+    bool take_window_items(proto47::WindowItemsPacket* out);
+    bool pop_set_slot(proto47::SetSlotPacket* out);
+    bool take_held_item_change(std::uint8_t* out);
 
+    std::uint8_t active_window_id() const { return active_window_id_; }
+    std::uint8_t active_window_slots() const { return active_window_slots_; }
     const RemoteClientStats& stats() const { return stats_; }
 
     void disconnect();
@@ -190,6 +214,35 @@ private:
     proto47::UpdateHealthPacket pending_health_{};
     bool health_dirty_{false};
     bool respawn_pending_{false};
+    proto47::TimeUpdatePacket pending_time_{};
+    bool time_dirty_{false};
+    proto47::SetExperiencePacket pending_xp_{};
+    bool xp_dirty_{false};
+    proto47::PlayerAbilitiesPacket pending_abilities_{};
+    bool abilities_dirty_{false};
+    proto47::WindowItemsPacket pending_window_items_{};
+    bool window_items_dirty_{false};
+    std::vector<proto47::SetSlotPacket> slot_queue_{};
+    std::uint8_t pending_held_slot_{0};
+    bool held_slot_dirty_{false};
+
+    std::unordered_map<std::int32_t, ::Entity*> remote_entities_{};
+    std::unordered_map<std::string, std::string> remote_player_names_{};
+    std::uint8_t active_window_id_{0};
+    std::uint8_t active_window_slots_{0};
+    std::int16_t next_action_id_{1};
+    void clear_remote_entities();
+    void handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt);
+    void handle_spawn_object(World* world, const proto47::SpawnObjectPacket& pkt);
+    void handle_spawn_mob(World* world, const proto47::SpawnMobPacket& pkt);
+    void handle_entity_velocity(const proto47::EntityVelocityPacket& pkt);
+    void handle_entity_teleport(const proto47::EntityTeleportPacket& pkt);
+    void handle_entity_rel_move(const proto47::EntityRelMovePacket& pkt);
+    void handle_entity_look(const proto47::EntityLookPacket& pkt);
+    void handle_entity_look_rel_move(const proto47::EntityLookRelMovePacket& pkt);
+    void handle_entity_head_look(const proto47::EntityHeadLookPacket& pkt);
+    void handle_destroy_entities(const proto47::DestroyEntitiesPacket& pkt);
+    void handle_player_list_item(const proto47::PlayerListItemPacket& pkt);
 };
 
 // C-friendly guard for render/translation units that should not include the

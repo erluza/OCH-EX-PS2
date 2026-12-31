@@ -41,6 +41,25 @@ enum class SessionEventKind : std::uint8_t {
     keep_alive,
     set_compression,
     chunk_data,
+    time_update,
+    set_experience,
+    player_abilities,
+    window_items,
+    set_slot,
+    held_item_change,
+    spawn_player,
+    spawn_object,
+    spawn_mob,
+    entity_velocity,
+    entity_teleport,
+    entity_rel_move,
+    entity_look,
+    entity_look_rel_move,
+    entity_head_look,
+    destroy_entities,
+    player_list_item,
+    open_window,
+    close_window,
     disconnected,
 };
 
@@ -65,6 +84,25 @@ struct SessionEvent {
     PlayerPosLookPacket posLook{};
     BlockChangePacket block{};
     BlockPos blockPos{};
+    TimeUpdatePacket time{};
+    SetExperiencePacket xp{};
+    PlayerAbilitiesPacket abilities{};
+    WindowItemsPacket windowItems{};
+    SetSlotPacket slot{};
+    HeldItemChangePacket held{};
+    SpawnPlayerPacket spawnPlayer{};
+    SpawnObjectPacket spawnObject{};
+    SpawnMobPacket spawnMob{};
+    EntityVelocityPacket entityVelocity{};
+    EntityTeleportPacket entityTeleport{};
+    EntityRelMovePacket entityRelMove{};
+    EntityLookPacket entityLook{};
+    EntityLookRelMovePacket entityLookRelMove{};
+    EntityHeadLookPacket entityHeadLook{};
+    DestroyEntitiesPacket destroyEntities{};
+    PlayerListItemPacket playerList{};
+    OpenWindowPacket openWindow{};
+    CloseWindowPacket closeWindow{};
 };
 
 struct SessionConfig {

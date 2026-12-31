@@ -56,6 +56,7 @@ struct ChunkData {
     std::uint16_t wire_mask = 0;    // original 16-bit Primary Bit Mask
     std::uint16_t stored_mask = 0;  // clamped to sections 0..7 (y < 128)
     bool has_biomes = false;
+    bool unload = false;            // 1.8 unload: full_chunk && mask == 0
 
     // Engine-native column-major buffers. Always sized after decode_*.
     std::vector<std::uint8_t> blocks;  // k_cd_blocks_size, zeroed (air)

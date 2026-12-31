@@ -111,7 +111,6 @@ ChunkDataError decode_map_chunk(const std::uint8_t* payload, std::size_t length,
     (void)data_len;  // Bounds are enforced by ByteReader while decoding.
 
     out = ChunkData{};
-    prepare_buffers(out);
     out.chunk_x = x.value;
     out.chunk_z = z.value;
     out.full_chunk = ground.value;
@@ -119,6 +118,13 @@ ChunkDataError decode_map_chunk(const std::uint8_t* payload, std::size_t length,
     out.wire_mask = mask.value;
     out.stored_mask = clamp_section_mask_128(mask.value);
 
+    // 1.8 unload: full_chunk=true, bitmask=0, no payload.
+    if (ground.value && mask.value == 0U) {
+        out.unload = true;
+        return ChunkDataError::ok;
+    }
+
+    prepare_buffers(out);
     ChunkScratch scratch;
     return decode_column_body(r, mask.value, has_sky_light, ground.value, out, scratch);
 }

@@ -30,8 +30,12 @@ enum class ServerboundId : std::int32_t {
     play_pos_and_look = 0x06,
     play_player_digging = 0x07,
     play_block_placement = 0x08,
-    play_client_status = 0x16,
+    play_held_item_change = 0x09,
+    play_click_window = 0x0E,
+    play_close_window = 0x0D,
+    play_confirm_transaction = 0x0F,
     play_client_settings = 0x15,
+    play_client_status = 0x16,
 };
 
 enum class ClientboundId : std::int32_t {
@@ -48,6 +52,9 @@ enum class ClientboundId : std::int32_t {
     play_spawn_position = 0x05,
     play_pos_and_look = 0x08,
     play_block_change = 0x23,
+    play_confirm_transaction = 0x32,
+    play_set_slot = 0x2F,
+    play_window_items = 0x30,
 };
 
 struct HandshakePacket {
@@ -138,6 +145,16 @@ struct SlotData {
     std::uint16_t damage{0};
 };
 
+// C0E Click Window.
+struct ClickWindowPacket {
+    std::uint8_t window_id{0};
+    std::int16_t slot{-999};
+    std::uint8_t button{0};
+    std::int16_t action_id{0};
+    std::uint8_t mode{0};
+    SlotData clicked{};
+};
+
 // C08 Player Block Placement. The three cursor bytes are the hit position on
 // the clicked face on a 0..16 scale; block placement itself only needs pos +
 // face + held slot.
@@ -163,6 +180,179 @@ struct BlockChangePacket {
     }
 };
 
+// S03 Time Update.
+struct TimeUpdatePacket {
+    std::int64_t world_age{0};
+    std::int64_t time_of_day{0};
+};
+
+// S1F Set Experience.
+struct SetExperiencePacket {
+    float bar{0.0F};
+    std::int32_t level{0};
+    std::int32_t total{0};
+};
+
+// S30 Window Items (window 0 = player inventory).
+struct WindowItemsPacket {
+    std::uint8_t window_id{0};
+    std::vector<SlotData> slots;
+};
+
+// S2F Set Slot.
+struct SetSlotPacket {
+    std::uint8_t window_id{0};
+    std::int16_t slot{-1};
+    SlotData data{};
+};
+
+// S39 Player Abilities.
+struct PlayerAbilitiesPacket {
+    std::uint8_t flags{0};
+    float fly_speed{0.05F};
+    float walk_speed{0.1F};
+
+    bool invulnerable() const noexcept { return (flags & 0x01U) != 0; }
+    bool flying() const noexcept { return (flags & 0x02U) != 0; }
+    bool may_fly() const noexcept { return (flags & 0x04U) != 0; }
+    bool creative_mode() const noexcept { return (flags & 0x08U) != 0; }
+};
+
+// S09 Held Item Change.
+struct HeldItemChangePacket {
+    std::uint8_t slot{0};
+};
+
+// S0C Spawn Player.
+struct SpawnPlayerPacket {
+    std::int32_t entity_id{0};
+    std::string uuid;
+    std::string name;
+    double x{0.0};
+    double y{0.0};
+    double z{0.0};
+    std::int8_t yaw{0};
+    std::int8_t pitch{0};
+    std::int16_t current_item{0};
+};
+
+// S0E Spawn Object.
+struct SpawnObjectPacket {
+    std::int32_t entity_id{0};
+    std::uint8_t type{0};
+    double x{0.0};
+    double y{0.0};
+    double z{0.0};
+    std::int8_t pitch{0};
+    std::int8_t yaw{0};
+    std::int32_t data{0};
+    std::int16_t vel_x{0};
+    std::int16_t vel_y{0};
+    std::int16_t vel_z{0};
+};
+
+// S0F Spawn Mob.
+struct SpawnMobPacket {
+    std::int32_t entity_id{0};
+    std::uint8_t type{0};
+    double x{0.0};
+    double y{0.0};
+    double z{0.0};
+    std::int8_t yaw{0};
+    std::int8_t pitch{0};
+    std::int8_t head_pitch{0};
+    std::int16_t vel_x{0};
+    std::int16_t vel_y{0};
+    std::int16_t vel_z{0};
+};
+
+// S18 Entity Teleport.
+struct EntityTeleportPacket {
+    std::int32_t entity_id{0};
+    double x{0.0};
+    double y{0.0};
+    double z{0.0};
+    std::int8_t yaw{0};
+    std::int8_t pitch{0};
+    bool on_ground{false};
+};
+
+// S14 Entity (relative move).
+struct EntityRelMovePacket {
+    std::int32_t entity_id{0};
+    std::int8_t dx{0};
+    std::int8_t dy{0};
+    std::int8_t dz{0};
+    bool on_ground{false};
+};
+
+// S16 Entity Look.
+struct EntityLookPacket {
+    std::int32_t entity_id{0};
+    std::int8_t yaw{0};
+    std::int8_t pitch{0};
+    bool on_ground{false};
+};
+
+// S17 Entity Look + Rel Move.
+struct EntityLookRelMovePacket {
+    std::int32_t entity_id{0};
+    std::int8_t dx{0};
+    std::int8_t dy{0};
+    std::int8_t dz{0};
+    std::int8_t yaw{0};
+    std::int8_t pitch{0};
+    bool on_ground{false};
+};
+
+// S12 Entity Velocity.
+struct EntityVelocityPacket {
+    std::int32_t entity_id{0};
+    std::int16_t vel_x{0};
+    std::int16_t vel_y{0};
+    std::int16_t vel_z{0};
+};
+
+// S19 Entity Head Look.
+struct EntityHeadLookPacket {
+    std::int32_t entity_id{0};
+    std::int8_t yaw{0};
+};
+
+// S13 Destroy Entities.
+struct DestroyEntitiesPacket {
+    std::vector<std::int32_t> entity_ids;
+};
+
+// S38 Player List Item (minimal).
+struct PlayerListItemPacket {
+    struct Entry {
+        std::string uuid;
+        std::string name;
+    };
+    std::int32_t action{0}; // 0 add, 4 remove
+    std::vector<Entry> entries;
+};
+
+struct ConfirmTransactionPacket {
+    std::uint8_t window_id{0};
+    std::int16_t action_id{0};
+    bool accepted{false};
+};
+
+// S2D Open Window (minimal).
+struct OpenWindowPacket {
+    std::uint8_t window_id{0};
+    std::string type;
+    std::string title;
+    std::uint8_t slot_count{0};
+};
+
+// S2E Close Window.
+struct CloseWindowPacket {
+    std::uint8_t window_id{0};
+};
+
 // Encoders (produce complete framed packets ready for ITransport::send_all)
 std::vector<std::uint8_t> encode_handshake(const HandshakePacket& pkt);
 std::vector<std::uint8_t> encode_status_request();
@@ -175,6 +365,10 @@ std::vector<std::uint8_t> encode_client_status(const ClientStatusPacket& pkt);
 std::vector<std::uint8_t> encode_client_settings(const ClientSettingsPacket& pkt);
 std::vector<std::uint8_t> encode_player_digging(const PlayerDiggingPacket& pkt);
 std::vector<std::uint8_t> encode_block_placement(const BlockPlacementPacket& pkt);
+std::vector<std::uint8_t> encode_held_item_change(std::int16_t slot);
+std::vector<std::uint8_t> encode_close_window(std::uint8_t window_id);
+std::vector<std::uint8_t> encode_confirm_transaction(const ConfirmTransactionPacket& pkt);
+std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt);
 
 // Decoders (operate on packet payload AFTER VarInt length and VarInt packet_id)
 ReadResult<std::string> decode_status_response(ByteReader& r) noexcept;
@@ -189,6 +383,28 @@ ReadResult<RespawnPacket> decode_respawn(ByteReader& r) noexcept;
 ReadResult<BlockPos> decode_spawn_position(ByteReader& r) noexcept;
 ReadResult<PlayerPosLookPacket> decode_clientbound_pos_look(ByteReader& r) noexcept;
 ReadResult<BlockChangePacket> decode_block_change(ByteReader& r) noexcept;
+ReadResult<TimeUpdatePacket> decode_time_update(ByteReader& r) noexcept;
+ReadResult<SetExperiencePacket> decode_set_experience(ByteReader& r) noexcept;
+ReadResult<WindowItemsPacket> decode_window_items(ByteReader& r) noexcept;
+ReadResult<SetSlotPacket> decode_set_slot(ByteReader& r) noexcept;
+ReadResult<PlayerAbilitiesPacket> decode_player_abilities(ByteReader& r) noexcept;
+ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) noexcept;
+ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept;
+ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept;
+ReadResult<HeldItemChangePacket> decode_held_item_change(ByteReader& r) noexcept;
+ReadResult<SpawnPlayerPacket> decode_spawn_player(ByteReader& r) noexcept;
+ReadResult<SpawnObjectPacket> decode_spawn_object(ByteReader& r) noexcept;
+ReadResult<SpawnMobPacket> decode_spawn_mob(ByteReader& r) noexcept;
+ReadResult<EntityVelocityPacket> decode_entity_velocity(ByteReader& r) noexcept;
+ReadResult<EntityTeleportPacket> decode_entity_teleport(ByteReader& r) noexcept;
+ReadResult<EntityRelMovePacket> decode_entity_rel_move(ByteReader& r) noexcept;
+ReadResult<EntityLookPacket> decode_entity_look(ByteReader& r) noexcept;
+ReadResult<EntityLookRelMovePacket> decode_entity_look_rel_move(ByteReader& r) noexcept;
+ReadResult<EntityHeadLookPacket> decode_entity_head_look(ByteReader& r) noexcept;
+ReadResult<DestroyEntitiesPacket> decode_destroy_entities(ByteReader& r) noexcept;
+ReadResult<PlayerListItemPacket> decode_player_list_item(ByteReader& r) noexcept;
+WireError decode_entity_metadata_skip(ByteReader& r) noexcept;
+ReadResult<SlotData> decode_slot(ByteReader& r) noexcept;
 
 // Converts a 1.8 JSON chat component into the plain one-line text used by the
 // engine HUD. Player chat uses translate=chat.type.text with two `with` args;

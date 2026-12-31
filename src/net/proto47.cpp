@@ -472,6 +472,37 @@ std::vector<std::uint8_t> encode_block_placement(const BlockPlacementPacket& pkt
     return frame_packet(static_cast<std::int32_t>(ServerboundId::play_block_placement), w);
 }
 
+std::vector<std::uint8_t> encode_held_item_change(std::int16_t slot) {
+    ByteWriter w(4U);
+    w.write_i16(slot);
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_held_item_change), w);
+}
+
+std::vector<std::uint8_t> encode_close_window(std::uint8_t window_id) {
+    ByteWriter w(2U);
+    w.write_u8(window_id);
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_close_window), w);
+}
+
+std::vector<std::uint8_t> encode_confirm_transaction(const ConfirmTransactionPacket& pkt) {
+    ByteWriter w(8U);
+    w.write_u8(pkt.window_id);
+    w.write_i16(pkt.action_id);
+    w.write_bool(pkt.accepted);
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_confirm_transaction), w);
+}
+
+std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt) {
+    ByteWriter w(24U);
+    w.write_u8(pkt.window_id);
+    w.write_i16(pkt.slot);
+    w.write_u8(pkt.button);
+    w.write_i16(pkt.action_id);
+    w.write_u8(pkt.mode);
+    write_slot_18(w, pkt.clicked);
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_click_window), w);
+}
+
 ReadResult<std::string> decode_status_response(ByteReader& r) noexcept {
     return r.read_string();
 }
@@ -602,6 +633,492 @@ ReadResult<BlockChangePacket> decode_block_change(ByteReader& r) noexcept {
     pkt.pos = pos.value;
     pkt.block_state_id = state.value;
     return {pkt, WireError::ok};
+}
+
+namespace {
+
+WireError skip_nbt_payload(ByteReader& r, std::uint8_t type, int depth) {
+    if (depth > 32) return WireError::invalid_length;
+    switch (type) {
+        case 0: return WireError::ok;
+        case 1: { auto v = r.read_u8(); return v.ok() ? WireError::ok : v.error; }
+        case 2: { auto v = r.read_i16(); return v.ok() ? WireError::ok : v.error; }
+        case 3: { auto v = r.read_i32(); return v.ok() ? WireError::ok : v.error; }
+        case 4: { auto v = r.read_i64(); return v.ok() ? WireError::ok : v.error; }
+        case 5: { auto v = r.read_f32(); return v.ok() ? WireError::ok : v.error; }
+        case 6: { auto v = r.read_f64(); return v.ok() ? WireError::ok : v.error; }
+        case 7: {
+            const auto len = r.read_i32();
+            if (!len.ok() || len.value < 0) return len.ok() ? WireError::invalid_length : len.error;
+            {
+                std::uint8_t tmp[256];
+                std::size_t left = static_cast<std::size_t>(len.value);
+                while (left > 0) { std::size_t n = left > sizeof(tmp) ? sizeof(tmp) : left; WireError e = r.read_bytes(tmp, n); if (e != WireError::ok) return e; left -= n; }
+                return WireError::ok;
+            }
+        }
+        case 8: {
+            const auto s = r.read_string(32767U);
+            return s.ok() ? WireError::ok : s.error;
+        }
+        case 9: {
+            const auto elem = r.read_u8();
+            if (!elem.ok()) return elem.error;
+            const auto len = r.read_i32();
+            if (!len.ok() || len.value < 0) return len.ok() ? WireError::invalid_length : len.error;
+            for (std::int32_t i = 0; i < len.value; ++i) {
+                const WireError e = skip_nbt_payload(r, elem.value, depth + 1);
+                if (e != WireError::ok) return e;
+            }
+            return WireError::ok;
+        }
+        case 10: {
+            for (;;) {
+                const auto t = r.read_u8();
+                if (!t.ok()) return t.error;
+                if (t.value == 0) return WireError::ok;
+                const auto name_len = r.read_u16();
+                if (!name_len.ok()) return name_len.error;
+                {
+                std::uint8_t tmp[256]; std::size_t left = name_len.value;
+                while (left > 0) { std::size_t n = left > sizeof(tmp) ? sizeof(tmp) : left; WireError e = r.read_bytes(tmp, n); if (e != WireError::ok) return e; left -= n; }
+            }
+                const WireError e = skip_nbt_payload(r, t.value, depth + 1);
+                if (e != WireError::ok) return e;
+            }
+        }
+        case 11: {
+            const auto len = r.read_i32();
+            if (!len.ok() || len.value < 0) return len.ok() ? WireError::invalid_length : len.error;
+            {
+                std::uint8_t tmp[256];
+                std::size_t left = static_cast<std::size_t>(len.value) * 4U;
+                while (left > 0) { std::size_t n = left > sizeof(tmp) ? sizeof(tmp) : left; WireError e = r.read_bytes(tmp, n); if (e != WireError::ok) return e; left -= n; }
+                return WireError::ok;
+            }
+        }
+        default:
+            return WireError::invalid_length;
+    }
+}
+
+WireError skip_nbt_named_compound(ByteReader& r) {
+    const auto type = r.read_u8();
+    if (!type.ok()) return type.error;
+    if (type.value == 0) return WireError::ok; // TAG_End, no root
+    const auto name_len = r.read_u16();
+    if (!name_len.ok()) return name_len.error;
+    {
+                std::uint8_t tmp[256]; std::size_t left = name_len.value;
+                while (left > 0) { std::size_t n = left > sizeof(tmp) ? sizeof(tmp) : left; WireError e = r.read_bytes(tmp, n); if (e != WireError::ok) return e; left -= n; }
+            }
+    if (type.value != 10) return skip_nbt_payload(r, type.value, 1);
+    return skip_nbt_payload(r, 10, 1);
+}
+
+}  // namespace
+
+ReadResult<SlotData> decode_slot(ByteReader& r) noexcept {
+    SlotData slot{};
+    const auto id = r.read_i16();
+    if (!id.ok()) return {slot, id.error};
+    slot.block_id = id.value;
+    if (slot.block_id < 0) return {slot, WireError::ok};
+    const auto count = r.read_u8();
+    if (!count.ok()) return {slot, count.error};
+    const auto damage = r.read_u16();
+    if (!damage.ok()) return {slot, damage.error};
+    slot.count = count.value;
+    slot.damage = damage.value;
+    // 1.8 uses a NBT byte; 0 = no NBT, otherwise a named compound follows.
+    const WireError nbt = skip_nbt_named_compound(r);
+    if (nbt != WireError::ok) return {slot, nbt};
+    return {slot, WireError::ok};
+}
+
+ReadResult<TimeUpdatePacket> decode_time_update(ByteReader& r) noexcept {
+    TimeUpdatePacket pkt{};
+    const auto age = r.read_i64();
+    if (!age.ok()) return {pkt, age.error};
+    const auto time = r.read_i64();
+    if (!time.ok()) return {pkt, time.error};
+    pkt.world_age = age.value;
+    pkt.time_of_day = time.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<SetExperiencePacket> decode_set_experience(ByteReader& r) noexcept {
+    SetExperiencePacket pkt{};
+    const auto bar = r.read_f32();
+    if (!bar.ok()) return {pkt, bar.error};
+    const auto level = r.read_varint();
+    if (!level.ok()) return {pkt, level.error};
+    const auto total = r.read_varint();
+    if (!total.ok()) return {pkt, total.error};
+    pkt.bar = bar.value;
+    pkt.level = level.value;
+    pkt.total = total.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<WindowItemsPacket> decode_window_items(ByteReader& r) noexcept {
+    WindowItemsPacket pkt{};
+    const auto wid = r.read_u8();
+    if (!wid.ok()) return {pkt, wid.error};
+    const auto count = r.read_i16();
+    if (!count.ok()) return {pkt, count.error};
+    if (count.value < 0) return {pkt, WireError::invalid_length};
+    pkt.window_id = wid.value;
+    pkt.slots.resize(static_cast<std::size_t>(count.value));
+    for (std::int16_t i = 0; i < count.value; ++i) {
+        const auto slot = decode_slot(r);
+        if (!slot.ok()) return {pkt, slot.error};
+        pkt.slots[static_cast<std::size_t>(i)] = slot.value;
+    }
+    return {std::move(pkt), WireError::ok};
+}
+
+ReadResult<SetSlotPacket> decode_set_slot(ByteReader& r) noexcept {
+    SetSlotPacket pkt{};
+    const auto wid = r.read_u8();
+    if (!wid.ok()) return {pkt, wid.error};
+    const auto slot_id = r.read_i16();
+    if (!slot_id.ok()) return {pkt, slot_id.error};
+    const auto data = decode_slot(r);
+    if (!data.ok()) return {pkt, data.error};
+    pkt.window_id = wid.value;
+    pkt.slot = slot_id.value;
+    pkt.data = data.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<PlayerAbilitiesPacket> decode_player_abilities(ByteReader& r) noexcept {
+    PlayerAbilitiesPacket pkt{};
+    const auto flags = r.read_u8();
+    if (!flags.ok()) return {pkt, flags.error};
+    const auto fly = r.read_f32();
+    if (!fly.ok()) return {pkt, fly.error};
+    const auto walk = r.read_f32();
+    if (!walk.ok()) return {pkt, walk.error};
+    pkt.flags = flags.value;
+    pkt.fly_speed = fly.value;
+    pkt.walk_speed = walk.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) noexcept {
+    ConfirmTransactionPacket pkt{};
+    const auto wid = r.read_u8();
+    if (!wid.ok()) return {pkt, wid.error};
+    const auto action = r.read_i16();
+    if (!action.ok()) return {pkt, action.error};
+    const auto accepted = r.read_bool();
+    if (!accepted.ok()) return {pkt, accepted.error};
+    pkt.window_id = wid.value;
+    pkt.action_id = action.value;
+    pkt.accepted = accepted.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept {
+    OpenWindowPacket pkt{};
+    const auto wid = r.read_u8(); if (!wid.ok()) return {pkt, wid.error};
+    const auto type = r.read_string(32U); if (!type.ok()) return {pkt, type.error};
+    const auto title = r.read_string(32767U); if (!title.ok()) return {pkt, title.error};
+    const auto slots = r.read_u8(); if (!slots.ok()) return {pkt, slots.error};
+    pkt.window_id = wid.value;
+    pkt.type = type.value;
+    pkt.title = chat_json_to_plain(title.value);
+    pkt.slot_count = slots.value;
+    // EntityHorse has extra entityId int; ignore remaining bytes if any.
+    if (type.value == "EntityHorse") {
+        const auto eid = r.read_i32(); (void)eid;
+    }
+    return {pkt, WireError::ok};
+}
+
+ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept {
+    CloseWindowPacket pkt{};
+    const auto wid = r.read_u8(); if (!wid.ok()) return {pkt, wid.error};
+    pkt.window_id = wid.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<HeldItemChangePacket> decode_held_item_change(ByteReader& r) noexcept {
+    HeldItemChangePacket pkt{};
+    const auto slot = r.read_u8();
+    if (!slot.ok()) return {pkt, slot.error};
+    pkt.slot = slot.value;
+    return {pkt, WireError::ok};
+}
+
+namespace {
+
+WireError skip_entity_metadata(ByteReader& r) {
+    for (int i = 0; i < 64; ++i) {
+        const auto b = r.read_u8();
+        if (!b.ok()) return b.error;
+        if (b.value == 0x7F) return WireError::ok;
+        const std::uint8_t type = static_cast<std::uint8_t>((b.value >> 5) & 0x07);
+        switch (type) {
+            case 0: { auto v = r.read_u8(); if (!v.ok()) return v.error; break; }
+            case 1: { auto v = r.read_i16(); if (!v.ok()) return v.error; break; }
+            case 2: { auto v = r.read_i32(); if (!v.ok()) return v.error; break; }
+            case 3: { auto v = r.read_f32(); if (!v.ok()) return v.error; break; }
+            case 4: { auto v = r.read_string(32767U); if (!v.ok()) return v.error; break; }
+            case 5: { auto v = decode_slot(r); if (!v.ok()) return v.error; break; }
+            case 6: { // BlockPos: int,int,int
+                auto x = r.read_i32(); if (!x.ok()) return x.error;
+                auto y = r.read_i32(); if (!y.ok()) return y.error;
+                auto z = r.read_i32(); if (!z.ok()) return z.error;
+                break;
+            }
+            case 7: { // float,float,float
+                auto x = r.read_f32(); if (!x.ok()) return x.error;
+                auto y = r.read_f32(); if (!y.ok()) return y.error;
+                auto z = r.read_f32(); if (!z.ok()) return z.error;
+                break;
+            }
+            default: return WireError::invalid_length;
+        }
+    }
+    return WireError::invalid_length;
+}
+
+static double fp32_to_double(std::int32_t v) {
+    return static_cast<double>(v) / 32.0;
+}
+
+static std::string uuid_bytes_to_string(const std::uint8_t* b) {
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    out.resize(36);
+    int j = 0;
+    for (int i = 0; i < 16; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) out[j++] = '-';
+        out[j++] = hex[(b[i] >> 4) & 0xF];
+        out[j++] = hex[b[i] & 0xF];
+    }
+    return out;
+}
+
+} // namespace
+
+ReadResult<SpawnPlayerPacket> decode_spawn_player(ByteReader& r) noexcept {
+    SpawnPlayerPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    std::uint8_t uuid[16] = {};
+    if (r.read_bytes(uuid, 16) != WireError::ok) return {pkt, WireError::truncated};
+    const auto x = r.read_i32(); if (!x.ok()) return {pkt, x.error};
+    const auto y = r.read_i32(); if (!y.ok()) return {pkt, y.error};
+    const auto z = r.read_i32(); if (!z.ok()) return {pkt, z.error};
+    const auto yaw = r.read_u8(); if (!yaw.ok()) return {pkt, yaw.error};
+    const auto pitch = r.read_u8(); if (!pitch.ok()) return {pkt, pitch.error};
+    const auto item = r.read_i16(); if (!item.ok()) return {pkt, item.error};
+    const WireError meta = skip_entity_metadata(r);
+    if (meta != WireError::ok) return {pkt, meta};
+    pkt.entity_id = id.value;
+    pkt.uuid = uuid_bytes_to_string(uuid);
+    pkt.name = pkt.uuid; // name comes from Player List Item
+    pkt.x = fp32_to_double(x.value);
+    pkt.y = fp32_to_double(y.value);
+    pkt.z = fp32_to_double(z.value);
+    pkt.yaw = static_cast<std::int8_t>(yaw.value);
+    pkt.pitch = static_cast<std::int8_t>(pitch.value);
+    pkt.current_item = item.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<SpawnObjectPacket> decode_spawn_object(ByteReader& r) noexcept {
+    SpawnObjectPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto type = r.read_u8(); if (!type.ok()) return {pkt, type.error};
+    const auto x = r.read_i32(); if (!x.ok()) return {pkt, x.error};
+    const auto y = r.read_i32(); if (!y.ok()) return {pkt, y.error};
+    const auto z = r.read_i32(); if (!z.ok()) return {pkt, z.error};
+    const auto pitch = r.read_u8(); if (!pitch.ok()) return {pkt, pitch.error};
+    const auto yaw = r.read_u8(); if (!yaw.ok()) return {pkt, yaw.error};
+    const auto data = r.read_i32(); if (!data.ok()) return {pkt, data.error};
+    pkt.entity_id = id.value; pkt.type = type.value;
+    pkt.x = fp32_to_double(x.value); pkt.y = fp32_to_double(y.value); pkt.z = fp32_to_double(z.value);
+    pkt.pitch = static_cast<std::int8_t>(pitch.value); pkt.yaw = static_cast<std::int8_t>(yaw.value);
+    pkt.data = data.value;
+    // 1.8: velocity only present if data != 0
+    if (data.value != 0) {
+        const auto vx = r.read_i16(); if (!vx.ok()) return {pkt, vx.error};
+        const auto vy = r.read_i16(); if (!vy.ok()) return {pkt, vy.error};
+        const auto vz = r.read_i16(); if (!vz.ok()) return {pkt, vz.error};
+        pkt.vel_x = vx.value; pkt.vel_y = vy.value; pkt.vel_z = vz.value;
+    }
+    return {pkt, WireError::ok};
+}
+
+ReadResult<SpawnMobPacket> decode_spawn_mob(ByteReader& r) noexcept {
+    SpawnMobPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto type = r.read_u8(); if (!type.ok()) return {pkt, type.error};
+    const auto x = r.read_i32(); if (!x.ok()) return {pkt, x.error};
+    const auto y = r.read_i32(); if (!y.ok()) return {pkt, y.error};
+    const auto z = r.read_i32(); if (!z.ok()) return {pkt, z.error};
+    const auto yaw = r.read_u8(); if (!yaw.ok()) return {pkt, yaw.error};
+    const auto pitch = r.read_u8(); if (!pitch.ok()) return {pkt, pitch.error};
+    const auto head = r.read_u8(); if (!head.ok()) return {pkt, head.error};
+    const auto vx = r.read_i16(); if (!vx.ok()) return {pkt, vx.error};
+    const auto vy = r.read_i16(); if (!vy.ok()) return {pkt, vy.error};
+    const auto vz = r.read_i16(); if (!vz.ok()) return {pkt, vz.error};
+    const WireError meta = skip_entity_metadata(r);
+    if (meta != WireError::ok) return {pkt, meta};
+    pkt.entity_id = id.value;
+    pkt.type = type.value;
+    pkt.x = fp32_to_double(x.value); pkt.y = fp32_to_double(y.value); pkt.z = fp32_to_double(z.value);
+    pkt.yaw = static_cast<std::int8_t>(yaw.value);
+    pkt.pitch = static_cast<std::int8_t>(pitch.value);
+    pkt.head_pitch = static_cast<std::int8_t>(head.value);
+    pkt.vel_x = vx.value; pkt.vel_y = vy.value; pkt.vel_z = vz.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<EntityVelocityPacket> decode_entity_velocity(ByteReader& r) noexcept {
+    EntityVelocityPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto vx = r.read_i16(); if (!vx.ok()) return {pkt, vx.error};
+    const auto vy = r.read_i16(); if (!vy.ok()) return {pkt, vy.error};
+    const auto vz = r.read_i16(); if (!vz.ok()) return {pkt, vz.error};
+    pkt.entity_id = id.value; pkt.vel_x = vx.value; pkt.vel_y = vy.value; pkt.vel_z = vz.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<EntityTeleportPacket> decode_entity_teleport(ByteReader& r) noexcept {
+    EntityTeleportPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto x = r.read_i32(); if (!x.ok()) return {pkt, x.error};
+    const auto y = r.read_i32(); if (!y.ok()) return {pkt, y.error};
+    const auto z = r.read_i32(); if (!z.ok()) return {pkt, z.error};
+    const auto yaw = r.read_u8(); if (!yaw.ok()) return {pkt, yaw.error};
+    const auto pitch = r.read_u8(); if (!pitch.ok()) return {pkt, pitch.error};
+    const auto og = r.read_bool(); if (!og.ok()) return {pkt, og.error};
+    pkt.entity_id = id.value;
+    pkt.x = fp32_to_double(x.value); pkt.y = fp32_to_double(y.value); pkt.z = fp32_to_double(z.value);
+    pkt.yaw = static_cast<std::int8_t>(yaw.value); pkt.pitch = static_cast<std::int8_t>(pitch.value);
+    pkt.on_ground = og.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<EntityRelMovePacket> decode_entity_rel_move(ByteReader& r) noexcept {
+    EntityRelMovePacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto dx = r.read_u8(); if (!dx.ok()) return {pkt, dx.error};
+    const auto dy = r.read_u8(); if (!dy.ok()) return {pkt, dy.error};
+    const auto dz = r.read_u8(); if (!dz.ok()) return {pkt, dz.error};
+    const auto og = r.read_bool(); if (!og.ok()) return {pkt, og.error};
+    pkt.entity_id = id.value;
+    pkt.dx = static_cast<std::int8_t>(dx.value);
+    pkt.dy = static_cast<std::int8_t>(dy.value);
+    pkt.dz = static_cast<std::int8_t>(dz.value);
+    pkt.on_ground = og.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<EntityLookPacket> decode_entity_look(ByteReader& r) noexcept {
+    EntityLookPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto yaw = r.read_u8(); if (!yaw.ok()) return {pkt, yaw.error};
+    const auto pitch = r.read_u8(); if (!pitch.ok()) return {pkt, pitch.error};
+    const auto og = r.read_bool(); if (!og.ok()) return {pkt, og.error};
+    pkt.entity_id = id.value;
+    pkt.yaw = static_cast<std::int8_t>(yaw.value);
+    pkt.pitch = static_cast<std::int8_t>(pitch.value);
+    pkt.on_ground = og.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<EntityLookRelMovePacket> decode_entity_look_rel_move(ByteReader& r) noexcept {
+    EntityLookRelMovePacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto dx = r.read_u8(); if (!dx.ok()) return {pkt, dx.error};
+    const auto dy = r.read_u8(); if (!dy.ok()) return {pkt, dy.error};
+    const auto dz = r.read_u8(); if (!dz.ok()) return {pkt, dz.error};
+    const auto yaw = r.read_u8(); if (!yaw.ok()) return {pkt, yaw.error};
+    const auto pitch = r.read_u8(); if (!pitch.ok()) return {pkt, pitch.error};
+    const auto og = r.read_bool(); if (!og.ok()) return {pkt, og.error};
+    pkt.entity_id = id.value;
+    pkt.dx = static_cast<std::int8_t>(dx.value); pkt.dy = static_cast<std::int8_t>(dy.value); pkt.dz = static_cast<std::int8_t>(dz.value);
+    pkt.yaw = static_cast<std::int8_t>(yaw.value); pkt.pitch = static_cast<std::int8_t>(pitch.value);
+    pkt.on_ground = og.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<EntityHeadLookPacket> decode_entity_head_look(ByteReader& r) noexcept {
+    EntityHeadLookPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto yaw = r.read_u8(); if (!yaw.ok()) return {pkt, yaw.error};
+    pkt.entity_id = id.value; pkt.yaw = static_cast<std::int8_t>(yaw.value);
+    return {pkt, WireError::ok};
+}
+
+ReadResult<DestroyEntitiesPacket> decode_destroy_entities(ByteReader& r) noexcept {
+    DestroyEntitiesPacket pkt{};
+    const auto count = r.read_varint(); if (!count.ok()) return {pkt, count.error};
+    if (count.value < 0 || count.value > 1024) return {pkt, WireError::invalid_length};
+    pkt.entity_ids.resize(static_cast<std::size_t>(count.value));
+    for (std::int32_t i = 0; i < count.value; ++i) {
+        const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+        pkt.entity_ids[static_cast<std::size_t>(i)] = id.value;
+    }
+    return {std::move(pkt), WireError::ok};
+}
+
+ReadResult<PlayerListItemPacket> decode_player_list_item(ByteReader& r) noexcept {
+    PlayerListItemPacket pkt{};
+    const auto action = r.read_varint(); if (!action.ok()) return {pkt, action.error};
+    const auto count = r.read_varint(); if (!count.ok()) return {pkt, count.error};
+    if (count.value < 0 || count.value > 256) return {pkt, WireError::invalid_length};
+    pkt.action = action.value;
+    pkt.entries.reserve(static_cast<std::size_t>(count.value));
+    for (std::int32_t i = 0; i < count.value; ++i) {
+        std::uint8_t uuid[16] = {};
+        if (r.read_bytes(uuid, 16) != WireError::ok) return {pkt, WireError::truncated};
+        PlayerListItemPacket::Entry e;
+        e.uuid = uuid_bytes_to_string(uuid);
+        switch (action.value) {
+            case 0: { // ADD_PLAYER
+                const auto name = r.read_string(16U); if (!name.ok()) return {pkt, name.error};
+                e.name = name.value;
+                const auto props = r.read_varint(); if (!props.ok()) return {pkt, props.error};
+                if (props.value < 0 || props.value > 64) return {pkt, WireError::invalid_length};
+                for (std::int32_t p = 0; p < props.value; ++p) {
+                    const auto pn = r.read_string(32767U); if (!pn.ok()) return {pkt, pn.error};
+                    const auto pv = r.read_string(32767U); if (!pv.ok()) return {pkt, pv.error};
+                    const auto signed_ = r.read_bool(); if (!signed_.ok()) return {pkt, signed_.error};
+                    if (signed_.value) { const auto sig = r.read_string(32767U); if (!sig.ok()) return {pkt, sig.error}; }
+                }
+                const auto gm = r.read_varint(); if (!gm.ok()) return {pkt, gm.error};
+                const auto ping = r.read_varint(); if (!ping.ok()) return {pkt, ping.error};
+                const auto hasDisp = r.read_bool(); if (!hasDisp.ok()) return {pkt, hasDisp.error};
+                if (hasDisp.value) { const auto dn = r.read_string(32767U); if (!dn.ok()) return {pkt, dn.error}; }
+                break;
+            }
+            case 1: { auto gm = r.read_varint(); if (!gm.ok()) return {pkt, gm.error}; break; }
+            case 2: { auto ping = r.read_varint(); if (!ping.ok()) return {pkt, ping.error}; break; }
+            case 3: {
+                const auto hasDisp = r.read_bool(); if (!hasDisp.ok()) return {pkt, hasDisp.error};
+                if (hasDisp.value) { const auto dn = r.read_string(32767U); if (!dn.ok()) return {pkt, dn.error}; }
+                break;
+            }
+            case 4: // REMOVE_PLAYER
+                break;
+            default:
+                return {pkt, WireError::invalid_length};
+        }
+        pkt.entries.push_back(std::move(e));
+    }
+    return {std::move(pkt), WireError::ok};
+}
+
+WireError decode_entity_metadata_skip(ByteReader& r) noexcept {
+    const auto id = r.read_varint();
+    if (!id.ok()) return id.error;
+    return skip_entity_metadata(r);
 }
 
 }  // namespace och::net::proto47

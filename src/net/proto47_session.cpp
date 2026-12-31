@@ -492,6 +492,168 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             push_event(std::move(ev));
             return SessionStatus::ok;
         }
+        case 0x03: {  // Time Update
+            const auto t = decode_time_update(reader);
+            if (!t.ok()) { last_error_ = "bad time update"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::time_update; ev.time = t.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x04: { // Entity Equipment (consume)
+            const auto id = reader.read_varint(); if (!id.ok()) { last_error_ = "bad entity equipment"; return SessionStatus::protocol_error; }
+            const auto slot = reader.read_i16(); if (!slot.ok()) { last_error_ = "bad entity equipment"; return SessionStatus::protocol_error; }
+            const auto item = decode_slot(reader); if (!item.ok()) { last_error_ = "bad entity equipment"; return SessionStatus::protocol_error; }
+            (void)id; (void)slot; (void)item;
+            return SessionStatus::ok;
+        }
+        case 0x0B: { // Animation (consume)
+            const auto id = reader.read_varint(); if (!id.ok()) return SessionStatus::protocol_error;
+            const auto anim = reader.read_u8(); if (!anim.ok()) return SessionStatus::protocol_error;
+            (void)id; (void)anim; return SessionStatus::ok;
+        }
+        case 0x0D: { // Collect Item (consume)
+            const auto collected = reader.read_varint(); if (!collected.ok()) return SessionStatus::protocol_error;
+            const auto collector = reader.read_varint(); if (!collector.ok()) return SessionStatus::protocol_error;
+            (void)collected; (void)collector; return SessionStatus::ok;
+        }
+        case 0x1A: { // Entity Status
+            const auto id = reader.read_i32(); if (!id.ok()) return SessionStatus::protocol_error;
+            const auto status = reader.read_u8(); if (!status.ok()) return SessionStatus::protocol_error;
+            (void)id; (void)status; return SessionStatus::ok;
+        }
+        case 0x09: {  // Held Item Change
+            const auto h = decode_held_item_change(reader);
+            if (!h.ok()) { last_error_ = "bad held item change"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::held_item_change; ev.held = h.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x1F: {  // Set Experience
+            const auto xp = decode_set_experience(reader);
+            if (!xp.ok()) { last_error_ = "bad set experience"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::set_experience; ev.xp = xp.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x2F: {  // Set Slot
+            const auto s = decode_set_slot(reader);
+            if (!s.ok()) { last_error_ = "bad set slot"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::set_slot; ev.slot = s.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x30: {  // Window Items
+            const auto w = decode_window_items(reader);
+            if (!w.ok()) { last_error_ = "bad window items"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::window_items; ev.windowItems = std::move(w.value); push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x2D: { // Open Window
+            const auto w = decode_open_window(reader);
+            if (!w.ok()) { last_error_ = "bad open window"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::open_window; ev.openWindow = w.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x2E: { // Close Window
+            const auto w = decode_close_window(reader);
+            if (!w.ok()) { last_error_ = "bad close window"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::close_window; ev.closeWindow = w.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x32: {  // Confirm Transaction (server -> client): echo C0F.
+            const auto c = decode_confirm_transaction(reader);
+            if (!c.ok()) { last_error_ = "bad confirm transaction"; return SessionStatus::protocol_error; }
+            return send_framed(encode_confirm_transaction(c.value));
+        }
+        case 0x38: { // Player List Item
+            const auto p = decode_player_list_item(reader);
+            if (!p.ok()) { last_error_ = "bad player list item"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::player_list_item; ev.playerList = std::move(p.value); push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x39: {  // Player Abilities
+            const auto a = decode_player_abilities(reader);
+            if (!a.ok()) { last_error_ = "bad player abilities"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::player_abilities; ev.abilities = a.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x0C: { // Spawn Player
+            const auto p = decode_spawn_player(reader);
+            if (!p.ok()) { last_error_ = "bad spawn player"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::spawn_player; ev.spawnPlayer = p.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x0E: { // Spawn Object
+            const auto o = decode_spawn_object(reader);
+            if (!o.ok()) { last_error_ = "bad spawn object"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::spawn_object; ev.spawnObject = o.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x0F: { // Spawn Mob
+            const auto m = decode_spawn_mob(reader);
+            if (!m.ok()) { last_error_ = "bad spawn mob"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::spawn_mob; ev.spawnMob = m.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x12: { // Entity Velocity
+            const auto v = decode_entity_velocity(reader);
+            if (!v.ok()) { last_error_ = "bad entity velocity"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_velocity; ev.entityVelocity = v.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x13: { // Destroy Entities
+            const auto d = decode_destroy_entities(reader);
+            if (!d.ok()) { last_error_ = "bad destroy entities"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::destroy_entities; ev.destroyEntities = std::move(d.value); push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x14: { // Entity (onGround only)
+            const auto id = reader.read_varint(); if (!id.ok()) { last_error_ = "bad entity"; return SessionStatus::protocol_error; }
+            const auto og = reader.read_bool(); if (!og.ok()) { last_error_ = "bad entity"; return SessionStatus::protocol_error; }
+            (void)id; (void)og;
+            return SessionStatus::ok;
+        }
+        case 0x15: { // Entity Relative Move
+            const auto m = decode_entity_rel_move(reader);
+            if (!m.ok()) { last_error_ = "bad entity rel move"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_rel_move; ev.entityRelMove = m.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x16: { // Entity Look
+            const auto m = decode_entity_look(reader);
+            if (!m.ok()) { last_error_ = "bad entity look"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_look; ev.entityLook = m.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x17: { // Entity Look and Relative Move
+            const auto m = decode_entity_look_rel_move(reader);
+            if (!m.ok()) { last_error_ = "bad entity look rel move"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_look_rel_move; ev.entityLookRelMove = m.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x18: { // Entity Teleport
+            const auto t = decode_entity_teleport(reader);
+            if (!t.ok()) { last_error_ = "bad entity teleport"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_teleport; ev.entityTeleport = t.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x19: { // Entity Head Look
+            const auto h = decode_entity_head_look(reader);
+            if (!h.ok()) { last_error_ = "bad entity head look"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_head_look; ev.entityHeadLook = h.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
+        case 0x1C: { // Entity Metadata (skip)
+            const WireError e = decode_entity_metadata_skip(reader);
+            if (e != WireError::ok) { last_error_ = "bad entity metadata"; return SessionStatus::protocol_error; }
+            return SessionStatus::ok;
+        }
+        case 0x40: {  // Disconnect (play)
+            const auto reason = decode_chat(reader);
+            SessionEvent ev;
+            ev.kind = SessionEventKind::disconnected;
+            ev.text = reason.ok() ? chat_json_to_plain(reason.value) : std::string("Disconnected");
+            push_event(std::move(ev));
+            last_error_ = ev.text;
+            state_ = ConnState::closed;
+            return SessionStatus::closed;
+        }
         case 0x21:  // Map Chunk
         case 0x26: {  // Map Chunk Bulk
             // The session stays world-independent: hand the raw payload to the

@@ -9,7 +9,27 @@
 #include "net/chunk_writer.h"
 #include "platform/dialog.h"
 #include "platform/time.h"
+#include "world/level/level.h"
 #include "world/level/world.h"
+#include "world/entity/entity.h"
+#include "world/entity/mob.h"
+#include "world/entity/player.h"
+#include "world/entity/animal/pig.h"
+#include "world/entity/animal/cow.h"
+#include "world/entity/animal/sheep.h"
+#include "world/entity/animal/chicken.h"
+#include "world/entity/animal/wolf.h"
+#include "world/entity/animal/ozelot.h"
+#include "world/entity/animal/mushroom_cow.h"
+#include "world/entity/monster/zombie.h"
+#include "world/entity/monster/skeleton.h"
+#include "world/entity/monster/creeper.h"
+#include "world/entity/monster/spider.h"
+#include "world/entity/monster/enderman.h"
+#include "world/entity/monster/slime.h"
+#include "world/entity/npc/villager.h"
+
+extern bool g_worldBuilt;
 
 namespace och::net {
 
@@ -116,6 +136,22 @@ void RemoteClient::configure(const RemoteClientConfig& config) {
     pending_health_ = proto47::UpdateHealthPacket{};
     health_dirty_ = false;
     respawn_pending_ = false;
+    pending_time_ = proto47::TimeUpdatePacket{};
+    time_dirty_ = false;
+    pending_xp_ = proto47::SetExperiencePacket{};
+    xp_dirty_ = false;
+    pending_abilities_ = proto47::PlayerAbilitiesPacket{};
+    abilities_dirty_ = false;
+    pending_window_items_ = proto47::WindowItemsPacket{};
+    window_items_dirty_ = false;
+    slot_queue_.clear();
+    pending_held_slot_ = 0;
+    held_slot_dirty_ = false;
+    clear_remote_entities();
+    remote_player_names_.clear();
+    active_window_id_ = 0;
+    active_window_slots_ = 0;
+    next_action_id_ = 1;
 }
 
 bool RemoteClient::take_enter_request() {
@@ -137,6 +173,18 @@ void RemoteClient::shutdown() {
     chat_queue_.clear();
     health_dirty_ = false;
     respawn_pending_ = false;
+    time_dirty_ = false;
+    xp_dirty_ = false;
+    abilities_dirty_ = false;
+    window_items_dirty_ = false;
+    slot_queue_.clear();
+    held_slot_dirty_ = false;
+    pending_held_slot_ = 0;
+    clear_remote_entities();
+    remote_player_names_.clear();
+    active_window_id_ = 0;
+    active_window_slots_ = 0;
+    next_action_id_ = 1;
     stats_ = RemoteClientStats{};
 }
 
@@ -195,6 +243,51 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
 
         case proto47::SessionEventKind::respawn:
             respawn_pending_ = true;
+            break;
+
+        case proto47::SessionEventKind::time_update:
+            pending_time_ = ev.time; time_dirty_ = true; break;
+        case proto47::SessionEventKind::set_experience:
+            pending_xp_ = ev.xp; xp_dirty_ = true; break;
+        case proto47::SessionEventKind::player_abilities:
+            pending_abilities_ = ev.abilities; abilities_dirty_ = true; break;
+        case proto47::SessionEventKind::window_items:
+            pending_window_items_ = ev.windowItems; window_items_dirty_ = true; break;
+        case proto47::SessionEventKind::set_slot:
+            slot_queue_.push_back(ev.slot); break;
+        case proto47::SessionEventKind::held_item_change:
+            pending_held_slot_ = ev.held.slot; held_slot_dirty_ = true; break;
+        case proto47::SessionEventKind::spawn_player:
+            handle_spawn_player(world, ev.spawnPlayer); break;
+        case proto47::SessionEventKind::spawn_object:
+            handle_spawn_object(world, ev.spawnObject); break;
+        case proto47::SessionEventKind::spawn_mob:
+            handle_spawn_mob(world, ev.spawnMob); break;
+        case proto47::SessionEventKind::entity_velocity:
+            handle_entity_velocity(ev.entityVelocity); break;
+        case proto47::SessionEventKind::entity_teleport:
+            handle_entity_teleport(ev.entityTeleport); break;
+        case proto47::SessionEventKind::entity_rel_move:
+            handle_entity_rel_move(ev.entityRelMove); break;
+        case proto47::SessionEventKind::entity_look:
+            handle_entity_look(ev.entityLook); break;
+        case proto47::SessionEventKind::entity_look_rel_move:
+            handle_entity_look_rel_move(ev.entityLookRelMove); break;
+        case proto47::SessionEventKind::entity_head_look:
+            handle_entity_head_look(ev.entityHeadLook); break;
+        case proto47::SessionEventKind::destroy_entities:
+            handle_destroy_entities(ev.destroyEntities); break;
+        case proto47::SessionEventKind::player_list_item:
+            handle_player_list_item(ev.playerList); break;
+        case proto47::SessionEventKind::open_window:
+            active_window_id_ = ev.openWindow.window_id;
+            active_window_slots_ = ev.openWindow.slot_count;
+            break;
+        case proto47::SessionEventKind::close_window:
+            if (ev.closeWindow.window_id == active_window_id_) {
+                active_window_id_ = 0;
+                active_window_slots_ = 0;
+            }
             break;
 
         case proto47::SessionEventKind::player_pos_look:
@@ -418,6 +511,43 @@ void RemoteClient::send_respawn_request() {
         stats_.last_error = session_.last_error();
 }
 
+void RemoteClient::send_held_item_change(std::int16_t slot) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+    if (session_.send_framed(proto47::encode_held_item_change(slot)) != proto47::SessionStatus::ok)
+        stats_.last_error = session_.last_error();
+}
+
+void RemoteClient::send_confirm_transaction(std::uint8_t window_id, std::int16_t action_id, bool accepted) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+    proto47::ConfirmTransactionPacket pkt;
+    pkt.window_id = window_id;
+    pkt.action_id = action_id;
+    pkt.accepted = accepted;
+    if (session_.send_framed(proto47::encode_confirm_transaction(pkt)) != proto47::SessionStatus::ok)
+        stats_.last_error = session_.last_error();
+}
+
+void RemoteClient::send_close_window(std::uint8_t window_id) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+    if (session_.send_framed(proto47::encode_close_window(window_id)) != proto47::SessionStatus::ok)
+        stats_.last_error = session_.last_error();
+}
+
+void RemoteClient::send_click_window(std::uint8_t window_id, std::int16_t slot,
+                                     std::uint8_t button, std::uint8_t mode,
+                                     const proto47::SlotData& clicked) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+    proto47::ClickWindowPacket pkt;
+    pkt.window_id = window_id;
+    pkt.slot = slot;
+    pkt.button = button;
+    pkt.action_id = next_action_id_++;
+    pkt.mode = mode;
+    pkt.clicked = clicked;
+    if (session_.send_framed(proto47::encode_click_window(pkt)) != proto47::SessionStatus::ok)
+        stats_.last_error = session_.last_error();
+}
+
 bool RemoteClient::pop_chat(std::string* out) {
     if (chat_queue_.empty()) return false;
     if (out != nullptr) *out = std::move(chat_queue_.front());
@@ -436,6 +566,190 @@ bool RemoteClient::take_respawn() {
     const bool pending = respawn_pending_;
     respawn_pending_ = false;
     return pending;
+}
+
+bool RemoteClient::take_time(proto47::TimeUpdatePacket* out) {
+    if (!time_dirty_) return false;
+    time_dirty_ = false;
+    if (out) *out = pending_time_;
+    return true;
+}
+bool RemoteClient::take_experience(proto47::SetExperiencePacket* out) {
+    if (!xp_dirty_) return false;
+    xp_dirty_ = false;
+    if (out) *out = pending_xp_;
+    return true;
+}
+bool RemoteClient::take_abilities(proto47::PlayerAbilitiesPacket* out) {
+    if (!abilities_dirty_) return false;
+    abilities_dirty_ = false;
+    if (out) *out = pending_abilities_;
+    return true;
+}
+bool RemoteClient::take_window_items(proto47::WindowItemsPacket* out) {
+    if (!window_items_dirty_) return false;
+    window_items_dirty_ = false;
+    if (out) *out = std::move(pending_window_items_);
+    return true;
+}
+bool RemoteClient::pop_set_slot(proto47::SetSlotPacket* out) {
+    if (slot_queue_.empty()) return false;
+    if (out) *out = std::move(slot_queue_.front());
+    slot_queue_.erase(slot_queue_.begin());
+    return true;
+}
+
+bool RemoteClient::take_held_item_change(std::uint8_t* out) {
+    if (!held_slot_dirty_) return false;
+    held_slot_dirty_ = false;
+    if (out) *out = pending_held_slot_;
+    return true;
+}
+
+void RemoteClient::clear_remote_entities() {
+    for (auto& kv : remote_entities_) {
+        ::Entity* e = kv.second;
+        if (!e) continue;
+        if (g_worldBuilt) g_level.removeEntityNow(e);
+        delete e;
+    }
+    remote_entities_.clear();
+}
+
+void RemoteClient::handle_spawn_object(World* /*world*/, const proto47::SpawnObjectPacket& /*pkt*/) {
+    // Object type mapping (items/projectiles/vehicles) not implemented yet.
+}
+
+void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt) {
+    if (!world || !g_worldBuilt) return;
+    if (pkt.entity_id == session_.entity_id()) return;
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it != remote_entities_.end() && it->second) {
+        ::Entity* e = it->second;
+        e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
+        return;
+    }
+    Player* p = new Player(&g_level);
+    p->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + p->heightOffset), static_cast<float>(pkt.z));
+    const float yaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+    const float pitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+    p->yRot = yaw; p->yRotO = yaw; p->xRot = pitch; p->xRotO = pitch;
+    g_level.addEntity(p);
+    remote_entities_[pkt.entity_id] = p;
+}
+
+void RemoteClient::handle_spawn_mob(World* world, const proto47::SpawnMobPacket& pkt) {
+    if (!world || !g_worldBuilt) return;
+    if (remote_entities_.find(pkt.entity_id) != remote_entities_.end()) return;
+
+    ::Mob* m = nullptr;
+    switch (pkt.type) {
+        case 50: m = new Creeper(&g_level); break;
+        case 51: m = new Skeleton(&g_level); break;
+        case 52: m = new Spider(&g_level); break;
+        case 54: m = new Zombie(&g_level); break;
+        case 55: m = new Slime(&g_level); break;
+        case 58: m = new Enderman(&g_level); break;
+        case 90: m = new Pig(&g_level); break;
+        case 91: m = new Sheep(&g_level); break;
+        case 92: m = new Cow(&g_level); break;
+        case 93: m = new Chicken(&g_level); break;
+        case 94: break; // Squid not mapped
+        case 95: m = new Wolf(&g_level); break;
+        case 96: m = new MushroomCow(&g_level); break;
+        case 98: m = new Ozelot(&g_level); break;
+        case 120: m = new Villager(&g_level); break;
+        default: break;
+    }
+    if (!m) return;
+
+    m->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + m->heightOffset), static_cast<float>(pkt.z));
+    const float yaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+    const float pitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+    m->yRot = yaw; m->yRotO = yaw; m->xRot = pitch; m->xRotO = pitch;
+    m->yHeadRot = (static_cast<int>(pkt.head_pitch) * 360.0f) / 256.0f;
+    g_level.addEntity(m);
+    remote_entities_[pkt.entity_id] = m;
+}
+
+static float protoYawToDeg(std::int8_t yaw) { return (static_cast<int>(yaw) * 360.0f) / 256.0f; }
+static float protoPitchToDeg(std::int8_t pitch) { return (static_cast<int>(pitch) * 360.0f) / 256.0f; }
+
+void RemoteClient::handle_entity_velocity(const proto47::EntityVelocityPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    e->lerpMotion(static_cast<float>(pkt.vel_x) / 8000.0f,
+                  static_cast<float>(pkt.vel_y) / 8000.0f,
+                  static_cast<float>(pkt.vel_z) / 8000.0f);
+}
+
+void RemoteClient::handle_entity_teleport(const proto47::EntityTeleportPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
+    e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+}
+
+void RemoteClient::handle_entity_rel_move(const proto47::EntityRelMovePacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    const double dx = static_cast<double>(pkt.dx) / 32.0;
+    const double dy = static_cast<double>(pkt.dy) / 32.0;
+    const double dz = static_cast<double>(pkt.dz) / 32.0;
+    e->setPos(e->x + static_cast<float>(dx), e->y + static_cast<float>(dy), e->z + static_cast<float>(dz));
+}
+
+void RemoteClient::handle_entity_look(const proto47::EntityLookPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+}
+
+void RemoteClient::handle_entity_look_rel_move(const proto47::EntityLookRelMovePacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    const double dx = static_cast<double>(pkt.dx) / 32.0;
+    const double dy = static_cast<double>(pkt.dy) / 32.0;
+    const double dz = static_cast<double>(pkt.dz) / 32.0;
+    e->setPos(e->x + static_cast<float>(dx), e->y + static_cast<float>(dy), e->z + static_cast<float>(dz));
+    e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+}
+
+void RemoteClient::handle_entity_head_look(const proto47::EntityHeadLookPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    e->yRot = protoYawToDeg(pkt.yaw);
+}
+
+void RemoteClient::handle_player_list_item(const proto47::PlayerListItemPacket& pkt) {
+    if (pkt.action == 0) { // add
+        for (std::size_t i = 0; i < pkt.entries.size(); ++i) {
+            if (!pkt.entries[i].name.empty())
+                remote_player_names_[pkt.entries[i].uuid] = pkt.entries[i].name;
+        }
+    } else if (pkt.action == 4) { // remove
+        for (std::size_t i = 0; i < pkt.entries.size(); ++i)
+            remote_player_names_.erase(pkt.entries[i].uuid);
+    }
+}
+
+void RemoteClient::handle_destroy_entities(const proto47::DestroyEntitiesPacket& pkt) {
+    for (std::size_t i = 0; i < pkt.entity_ids.size(); ++i) {
+        auto it = remote_entities_.find(pkt.entity_ids[i]);
+        if (it == remote_entities_.end()) continue;
+        ::Entity* e = it->second;
+        if (e) {
+            if (g_worldBuilt) g_level.removeEntityNow(e);
+            delete e;
+        }
+        remote_entities_.erase(it);
+    }
 }
 
 void RemoteClient::disconnect() {

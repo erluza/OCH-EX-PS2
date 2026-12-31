@@ -63,6 +63,7 @@ extern "C" void* linearMemAlign(size_t bytes, size_t align);
 #include "client/renderer/item_hand.h"
 #include "net/client_sync.h"
 #include "net/proto47.h"
+#include "world/item/item_instance.h"
 
 unsigned long long g_timeBootUs = 0;
 float    g_gameSeconds = 0.0f;
@@ -478,6 +479,45 @@ static void drawCardBusy() {
 bool minecraftFilesMissing();
 Screen& missingFilesScreen(MenuState& s);
 
+static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
+                                 const och::net::proto47::SlotData& data,
+                                 int containerSlots = 0) {
+    if (!p) return;
+    if (windowId != 0) {
+        // Map player-inventory tail of container windows into window-0 indices.
+        if (containerSlots <= 0) return;
+        if (slotId < containerSlots) return; // container-specific slot (not mapped)
+        slotId = 9 + (slotId - containerSlots); // container tail -> window0 9..44
+        windowId = 0;
+    }
+    // 1.8 window 0: 36-44 hotbar, 9-35 main, 5-8 armor, 0-4 crafting.
+    int engineSlot = -1;
+    if (slotId >= 36 && slotId <= 44) engineSlot = 9 + (slotId - 36);       // hotbar
+    else if (slotId >= 9 && slotId <= 35) engineSlot = 18 + (slotId - 9);   // main
+    else return; // armor/crafting not mapped in this container
+
+    if (data.block_id < 0 || data.count == 0) {
+        p->inventory->clearSlot(engineSlot);
+        return;
+    }
+    ItemInstance it(static_cast<short>(data.block_id), static_cast<short>(data.count),
+                    static_cast<short>(data.damage));
+    p->inventory->setItem(engineSlot, &it);
+}
+
+static void netApplyRemoteWindowItems(LocalPlayer* p,
+                                      const och::net::proto47::WindowItemsPacket& pkt,
+                                      int containerSlots = 0) {
+    if (!p) return;
+    if (pkt.window_id != 0 && containerSlots <= 0) return;
+    // Full player-inventory refresh only for window 0.
+    if (pkt.window_id == 0) {
+        for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
+    }
+    for (std::size_t i = 0; i < pkt.slots.size(); ++i)
+        netApplyRemoteSlot(p, pkt.window_id, static_cast<int>(i), pkt.slots[i], containerSlots);
+}
+
 // Multiplayer client-sync hook. No-op unless OCH_NET_CONNECT is set. Pumps the
 // Protocol-47 session and applies server chunks to g_world, then drives the
 // real LocalPlayer: server S08 teleports snap the player once (initial spawn
@@ -485,8 +525,9 @@ Screen& missingFilesScreen(MenuState& s);
 // C06 at ~20 Hz. Between teleports the player is fully simulated by the
 // engine (input, gravity, collision against the remote terrain).
 static void netRemoteFrame() {
+    static int s_lastRemoteHeldSlot = -1;
     och::net::RemoteClient& rc = och::net::RemoteClient::instance();
-    if (!rc.configured()) return;
+    if (!rc.configured()) { s_lastRemoteHeldSlot = -1; return; }
 
     rc.frame(g_worldBuilt ? &g_world : nullptr);
 
@@ -520,6 +561,51 @@ static void netRemoteFrame() {
         p->deathTime = 0;
         p->hurtTime = 0;
         p->hurtDir = 0;
+        // Avoid ghost items until server window-items sync arrives.
+        if (p->inventory) for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
+    }
+
+    och::net::proto47::TimeUpdatePacket tpk;
+    if (rc.take_time(&tpk)) {
+        g_world.dayTime = static_cast<long>(tpk.time_of_day);
+    }
+
+    och::net::proto47::SetExperiencePacket xpk;
+    if (rc.take_experience(&xpk)) {
+        p->experienceProgress = xpk.bar;
+        p->experienceLevel = xpk.level;
+        p->totalExperience = xpk.total;
+    }
+
+    och::net::proto47::PlayerAbilitiesPacket apk;
+    if (rc.take_abilities(&apk)) {
+        p->flying = apk.flying();
+        if (p->inventory) p->inventory->setCreative(apk.creative_mode());
+        // Engine has no separate mayFly field; flying flag is enough for now.
+    }
+
+    och::net::proto47::WindowItemsPacket wpk;
+    if (rc.take_window_items(&wpk)) netApplyRemoteWindowItems(p, wpk, rc.active_window_slots());
+
+    och::net::proto47::SetSlotPacket spk;
+    while (rc.pop_set_slot(&spk)) netApplyRemoteSlot(p, spk.window_id, spk.slot, spk.data, rc.active_window_slots());
+
+    std::uint8_t heldSlot = 0;
+    if (rc.take_held_item_change(&heldSlot) && p->inventory && heldSlot < 9) {
+        p->inventory->selected = static_cast<int>(heldSlot);
+        s_lastRemoteHeldSlot = static_cast<int>(heldSlot);
+    }
+
+    // Report selected hotbar slot (C09) when it changes.
+    if (!rc.stats().joined) {
+        s_lastRemoteHeldSlot = -1;
+    } else if (p->inventory) {
+        const int sel = p->inventory->selected;
+        if (sel < 0) { /* keep */ }
+        else if (sel != s_lastRemoteHeldSlot) {
+            s_lastRemoteHeldSlot = sel;
+            rc.send_held_item_change(static_cast<std::int16_t>(sel));
+        }
     }
 
     // Current pose in the controller's space: feet Y and ENGINE rotations

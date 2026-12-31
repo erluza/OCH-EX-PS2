@@ -30,6 +30,26 @@ ChunkWriteStatus chunk_writer_apply(World* world, const ChunkData& chunk,
     LevelChunk* slot = worldSlot(world, cx, cz);
     const bool already_here = slot->isAt(cx, cz);
 
+    if (chunk.unload) {
+        if (!already_here) return ChunkWriteStatus::ok;
+        std::uint8_t zeroBlocks[k_cd_column_blocks] = {};
+        std::uint8_t zeroData[k_cd_column_nibbles] = {};
+        for (int lz = 0; lz < 16; ++lz) {
+            for (int lx = 0; lx < 16; ++lx) {
+                blockColumnPut(world, cx * 16 + lx, cz * 16 + lz, zeroBlocks);
+                worldDataColumnPut(world, cx * 16 + lx, cz * 16 + lz, zeroData);
+            }
+        }
+        slot->unsaved = false;
+        slot->terrainPopulated = false;
+        slot->remoteTransient = true;
+        ChunkMesh* mesh = worldMesh(world, cx, cz);
+        for (int si = 0; si < N_SECTIONS; ++si) mesh->sec[si].dirty = true;
+        if (options.relight) worldInitChunkLight(world, cx, cz);
+        if (stats) { stats->columns_written = 256; stats->sections_written = 0; }
+        return ChunkWriteStatus::ok;
+    }
+
     if (chunk.full_chunk) {
         // Full ground-up column: recycle whatever the ring slot held.
         chunkCacheAdoptRemote(world, cx, cz);
