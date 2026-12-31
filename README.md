@@ -39,12 +39,48 @@ OCH-EX exists.
 
 Reference project: <https://github.com/erluza/OptiCraftHeritage>
 
+
 OptiCraft Heritage brought classic Minecraft to PS2 with a Legacy Console
 interface built for the console: Heritage menu and HUD metrics, the Heritage
 typeface, button icons that distinguish L1/R1 from L2/R2, the main-menu
 panorama, detailed inventory and creative screens, extended Host Options,
 Gamma/Legacy Look, and the Paper Doll. Its PS2 work also tuned rendering,
 memory use, and frame pacing for real console hardware.
+
+- **Split screen for two**, on the same TV. More about it [below](#split-screen).
+
+There is no online multiplayer. You will have to show your house to people the old way, on the
+couch.
+
+## Split screen
+
+New in 2.2.0, on the **PlayStation 2, Wii, GameCube, Xbox and PC**.
+
+<table align="center">
+<tr>
+<td align="center" width="50%"><img src=".github/assets/split-ps2.png" alt="Two players looking at each other in a desert village"><br>PlayStation 2</td>
+<td align="center" width="50%"><img src=".github/assets/split-wii.png" alt="Two players back to back at dusk, with zombies and a skeleton around"><br>Wii</td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src=".github/assets/split-gamecube.png" alt="One player in a village, the other one in the Nether"><br>GameCube</td>
+<td align="center" width="50%"><img src=".github/assets/split-xbox.png" alt="One player in a village while the other one is in the inventory"><br>Xbox</td>
+</tr>
+</table>
+
+<div align="center"><sub>Taken in emulators.</sub></div>
+
+- **To join,** press START on the second controller while you are in a world, and pick a name. The
+  game remembers it for next time. To leave, use the second player's pause menu.
+- **Everyone has their own** inventory, health, experience, Ender Chest, bed, skin and controls, and
+  they are saved with the world.
+- **Go where you want.** One can be in the Nether while the other one stays home.
+- **It costs a bit:** with two players the consoles run at up to 30 FPS and the view distance is
+  shorter. The tutorial world is for one player.
+
+> [!NOTE]
+> **Split screen has not been tested enough on real consoles yet.** If you try it on yours, please
+> [tell us how it went](#reporting-a-bug).
+
 
 OCH-EX follows that work. Every screen, metric, and interface asset in this
 port is compared against OptiCraft Heritage, with the goal of a 1:1 match on
@@ -286,12 +322,41 @@ expected by the PS2 runtime.
 
 ## Credits
 
+
 - [OptiCraft Heritage](https://github.com/erluza/OptiCraftHeritage), an
   OptiProjects project perfected by [erluza](https://github.com/erluza),
   ramide1, and forewagon, is the reference and visual standard for this port.
 - OldGenCraft was created by Pencea-Flavius and provides the original base.
 - OCH-EX PS2 adapts the OldGenCraft base to the OptiCraft Heritage standard on
   PlayStation 2.
+
+- [**Oreo**](https://github.com/Oreo80): help with the porting.
+- [**CODINGBOTSTUDIO**](https://github.com/CODINGBOTSTUDIO): the code the 3D clouds are based
+  on, and several leaks and shutdown bugs found, the redstone meshes kept after leaving a world
+  among them.
+- [**CYEVV**](https://github.com/CYEVV): the touch buttons on Android, the shape of the on-screen
+  keyboard on PS2, Wii and GameCube, and the fix for in-game buttons that did not render with the
+  4444 texture format.
+- [**SzyZET777**](https://github.com/SzyZET777): two mesher optimisations and a cleaner queue
+  for player edits, which also uncovered a bug.
+- [**Sawkez**](https://github.com/Sawkez): found why the controls lagged on the PlayStation 2,
+  the SD card adapter (MX4SIO) driver that kept looking for a card while you played.
+- [**Stann**](https://github.com/ThatStann): the button icons, the controller drawings and the
+  delete-world button.
+- **Total_Noob**: [DS3Remapper](https://github.com/rereprep/VanillaDS3Remapper), which makes the
+  extra DualShock buttons work on the PSP.
+- [**MCPE-0.8.1**](https://github.com/oldminecraftcommunity/MCPE-0.8.1): the 0.8.1
+  decompilation, used as a reference.
+- [**DaedalusX64**](https://github.com/DaedalusX64/daedalus): `src/util/fast_memcpy.cpp` is its
+  `memcpy_vfpu` (© 2009 Raphael, modified by Corn, GPL-2.0-or-later). Its renderer also taught
+  this one how to build matrices and flush the cache.
+- [**Alternate Current**](https://github.com/SpaceWalkerRS/alternate-current) by Space Walker:
+  the redstone dust algorithm.
+- [**minimp3**](https://github.com/lieff/minimp3) and [**libpng**](http://www.libpng.org): music
+  and pictures on Android, and the music on the 3DS.
+- Everyone on the [Discord](https://discord.gg/uQddmU7Vra) who tried a broken build and told us
+  exactly how it broke.
+
 
 Minecraft is owned by Mojang / Microsoft. This is an educational,
 non-commercial project, not affiliated with or endorsed by Mojang or Microsoft.

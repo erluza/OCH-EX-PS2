@@ -46,6 +46,7 @@ extern "C" void* linearMemAlign(size_t bytes, size_t align);
 #include "client/gui/screens/lce/lce_theme.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/hud.h"
+#include "client/gui/screens/skin_page.h"
 #include "client/gui/screens/control_scheme.h"
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/panorama.h"
@@ -767,6 +768,10 @@ static void netRemoteFrame() {
     rc.report_movement(pose, p->onGround, false);
 }
 
+
+// Minimal split-screen stubs (upstream 2.2.1 split-screen integration pending).
+int g_splitVertical = 0;
+bool splitDrawAll(MenuState& /*s*/) { return false; }
 int main(int argc, char* argv[]) {
     Item::initItems();
     Tile::staticCtor();

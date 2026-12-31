@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "platform/input.h"
 #include "platform/dialog.h"
@@ -16,25 +17,61 @@
 #include "client/gui/hud.h"
 #include "client/gui/screens/control_scheme.h"
 #include "world/level/world.h"
+#include "world/entity/local_player.h"
+#include "world/level/level.h"
 
 extern World g_world;
 
 bool g_paused        = false;
+PLAYER_STATE(g_paused)
 int  g_pauseSel      = 0;
+PLAYER_STATE(g_pauseSel)
 int  g_thirdPerson   = 0;
+PLAYER_STATE(g_thirdPerson)
 bool g_quitConfirm   = false;
+PLAYER_STATE(g_quitConfirm)
 int  g_quitConfirmSel = 0;
 bool g_optionsOpen   = false;
+PLAYER_STATE(g_optionsOpen)
 
 static const char* const kPauseButtons[] = {
     "Resume Game", "Help & Options", "Achievements", "Save Game", "Exit Game",
 };
-static const int PAUSE_BUTTONS = (int)(sizeof(kPauseButtons) / sizeof(kPauseButtons[0]));
+static const int PAUSE_ALL = (int)(sizeof(kPauseButtons) / sizeof(kPauseButtons[0]));
+
+#if MAX_LOCAL_PLAYERS > 1
+static bool guest() { return g_level.currentPlayerIdx() > 0; }
+#else
+static bool guest() { return false; }
+#endif
+static const char* pauseButton(int i) { return guest() && i == 2 ? "Leave Game" : kPauseButtons[i]; }
+#define PAUSE_BUTTONS (guest() ? 3 : PAUSE_ALL)
 
 static bool s_saveConfirm = false;
+PLAYER_STATE(s_saveConfirm)
 static int  s_saveConfirmSel = 0;
+PLAYER_STATE(s_saveConfirmSel)
 
-const char* pausePlayerName() {
+const char* playerShownName(int slot);
+
+const char* pausePlayerName() { return playerShownName(g_level.currentPlayerIdx()); }
+#if MAX_LOCAL_PLAYERS > 1
+char g_guestName[PLAYER_NAME_MAX + 1] = "Player 2";
+void guestNameSet(const char* name) {
+    while (*name == ' ') name++;
+    int n = (int)strcspn(name, "\r\n");
+    if (n > PLAYER_NAME_MAX) n = PLAYER_NAME_MAX;
+    while (n > 0 && name[n - 1] == ' ') n--;
+    if (n) snprintf(g_guestName, sizeof g_guestName, "%.*s", n, name);
+    else   strcpy(g_guestName, "Player 2");
+}
+#endif
+const char* playerShownName(int slot) {
+#if MAX_LOCAL_PLAYERS > 1
+    if (slot) return g_guestName;
+#else
+    (void)slot;
+#endif
 #if defined(PLATFORM_ASKS_NAME)
     return g_playerName;
 #endif
@@ -110,6 +147,9 @@ void PauseScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int )
     }
     if (pressed & BTN_CROSS) {
         uiSound(UI_SFX_PRESS);
+#if MAX_LOCAL_PLAYERS > 1
+        if (guest() && g_pauseSel == 2) { g_leaveRequested = true; g_paused = false; return; }
+#endif
         switch (g_pauseSel) {
             case 0: g_paused = false; break;
             case 1:
@@ -133,23 +173,10 @@ void PauseScreen::renderContent(MenuState& s) {
     g_renderer.StateSetDepthTestEnable(false);
 
     lceFill(0.0f, 0.0f, LCE_SCREEN_W, LCE_SCREEN_H, LCE_SHADE);
-#if defined(PLATFORM_PS2)
-    lceLogoMain();
-    // Heritage centres the pause column in the same band as the title menu
-    // (58.5% of the canvas height), keeping the main-menu button metrics.
-    const float h = PAUSE_BUTTONS * LCE_MENU_BTN_H + (PAUSE_BUTTONS - 1) * (LCE_MENU_BTN_STEP - LCE_MENU_BTN_H);
-    const float y0 = floorf(0.58398f * LCE_SCREEN_H - h * 0.5f + 0.5f);
-    for (int i = 0; i < PAUSE_BUTTONS; i++) {
-        lceButton(LCE_MENU_BTN_X, y0 + i * LCE_MENU_BTN_STEP, kPauseButtons[i],
-                  g_pauseSel == i, true, LCE_MENU_BTN_W, LCE_MENU_BTN_H);
-    }
-#else
     lceLogo();
-    for (int i = 0; i < PAUSE_BUTTONS; i++) {
-        lceButton(LCE_BTN_X, LCE_BTN_Y0 + i * LCE_BTN_STEP, kPauseButtons[i],
+    for (int i = 0; i < PAUSE_BUTTONS; i++)
+        lceButton(LCE_BTN_X, LCE_BTN_Y0 + i * LCE_BTN_STEP, pauseButton(i),
                   g_pauseSel == i, true);
-    }
-#endif
 
     if (g_quitConfirm) {
         static const char* const kExit[3] = { "Cancel", "Exit and save", "Exit without saving" };
@@ -166,10 +193,6 @@ void PauseScreen::renderContent(MenuState& s) {
     {
         ButtonHint h[4];
         int n = 0;
-#if defined(PLATFORM_PS2)
-        if (!g_quitConfirm && !s_saveConfirm)
-            h[n++] = (ButtonHint){ BTN_ICON_DPAD, 0, "Navigate" };
-#endif
         h[n++] = menuFaceHint(true, "Select");
         h[n++] = menuFaceHint(false, (g_quitConfirm || s_saveConfirm) ? "Cancel" : "Back");
         buttonHintsDraw(s, h, n);

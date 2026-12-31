@@ -1,3 +1,4 @@
+#include "world/level/local_players.h"
 #include "platform/sys.h"
 #include "client/gamemode/gamemode.h"
 #include "world/food/food_constants.h"
@@ -49,8 +50,6 @@
 #include "client/gamemode/click_repeat.h"
 #include "client/gui/game_hints.h"
 #include "world/level/levelgen/tutorial_rules.h"
-#include "net/client_sync.h"
-#include "net/proto47.h"
 
 static Mob* nearbyTripodCamera() {
     if (!g_level.player) return 0;
@@ -83,22 +82,17 @@ static int countTripodCameras() {
 }
 
 MiningState g_mining = { false, 0, 0, 0, 0.0f };
+PLAYER_STATE(g_mining)
+#if MAX_LOCAL_PLAYERS > 1
+const MiningState& miningOfOther() { return g_mining_theirs.other; }
+#endif
 int g_useItemDelay = 0;
+PLAYER_STATE(g_useItemDelay)
 
 void playerDropSelected(bool all) {
     if (!g_level.player) return;
     ItemInstance* held = g_level.player->inventory->getSelected();
     if (!held || held->isNull()) return;
-
-    if (g_remoteWorld) {
-        auto& rc = och::net::RemoteClient::instance();
-        rc.send_digging(all ? och::net::proto47::DigStatus::drop_item_stack
-                            : och::net::proto47::DigStatus::drop_item,
-                        0, 0, 0, 0);
-        soundPlay("random.pop", 0.3f, 1.0f);
-        itemHandItemUsed();
-        return;
-    }
 
     ItemInstance piece = g_level.player->inventory->removeSelected(all ? held->count : 1);
     if (piece.isNull()) return;
@@ -155,6 +149,9 @@ static Entity* pickEntityOnViewRay(float range, float maxT, bool mobsOnly) {
     static EntityList candidates;
     g_level.getEntities(0, AABB(px - range, py - range, pz - range,
                                 px + range, py + range, pz + range), candidates);
+
+    for (int i = 0; i < g_level.playerCount && !mobsOnly; i++)
+        if (g_level.players[i] != g_level.player && g_level.players[i]->health > 0) candidates.push_back(g_level.players[i]);
 
     Entity* best = 0;
     float bestT = maxT;
@@ -257,8 +254,7 @@ static void breakTargetedBlock(const BlockHit& hit) {
     const bool netherRoof = dimIsNether() && brokenId == BLOCK_BEDROCK && hit.y >= WORLD_H - 1;
 #if WORLD_SIZE_CHUNKS
     const bool netherRim = dimIsNether() && brokenId == BLOCK_BEDROCK &&
-                           (hit.x <= WORLD_MIN_BLOCK || hit.x >= WORLD_MAX_BLOCK - 1 ||
-                            hit.z <= WORLD_MIN_BLOCK || hit.z >= WORLD_MAX_BLOCK - 1);
+                           worldAtEdge(hit.x, hit.z);
 #else
     const bool netherRim = false;
 #endif
@@ -292,12 +288,6 @@ static void breakTargetedBlock(const BlockHit& hit) {
         if (!cleared)
             BREAK_REFUSE("storage");
 
-        if (g_remoteWorld && cleared) {
-            auto& rc = och::net::RemoteClient::instance();
-            rc.send_digging(och::net::proto47::DigStatus::started_destroy, hit.x, hit.y, hit.z, hit.face);
-            rc.send_digging(och::net::proto47::DigStatus::finished_destroy, hit.x, hit.y, hit.z, hit.face);
-        }
-
         if (cleared) Tile::tiles[brokenId]->destroy(&g_world, hit.x, hit.y, hit.z, brokenData);
         playTileBreakSound(brokenId, hit.x, hit.y, hit.z);
 
@@ -322,10 +312,13 @@ static void breakTargetedBlock(const BlockHit& hit) {
 }
 
 static unsigned int s_breakCooldownUs = 0;
+PLAYER_STATE(s_breakCooldownUs)
 
 static bool continueMining(const BlockHit& hit) {
     static unsigned int s_lastUs = 0;
+    PLAYER_STATE(s_lastUs)
     static float s_digTicks = 0.0f;
+    PLAYER_STATE(s_digTicks)
     unsigned int now = sysTimeUs();
 
     unsigned char id   = worldBlock(&g_world, hit.x, hit.y, hit.z);
@@ -415,6 +408,7 @@ bool GameMode::useItemOn(ItemInstance* item, const BlockHit& hit, bool* usedItem
 }
 
 static ClickRepeat s_click[2];
+PLAYER_STATE(s_click)
 
 static void clickPlacedBlock(bool placed) {
     s_click[1].placed(placed, g_level.player ? g_level.player->x : 0.0f,
@@ -439,8 +433,10 @@ static unsigned int autoRepeatClicks(unsigned int pressed, unsigned int held) {
 }
 
 static bool s_hitPress = false, s_hitNow = false;
+PLAYER_STATE(s_hitPress) PLAYER_STATE(s_hitNow)
 static void trackHit(unsigned int real, unsigned int pressed, unsigned int held) {
     static bool s_down = false;
+    PLAYER_STATE(s_down)
     const bool down = (held & BTN_RTRIGGER) != 0;
     if (s_down && !down) s_hitPress = s_hitNow = false;
     s_down = down;
@@ -449,14 +445,34 @@ static void trackHit(unsigned int real, unsigned int pressed, unsigned int held)
     if (s_hitNow && (real & BTN_RTRIGGER)) s_hitPress = true;
 }
 
+#if defined(PLATFORM_ANDROID)
+
+static bool isThrown(const ItemInstance* s) {
+    return s && (s->id == ITEM_SNOWBALL || s->id == ITEM_EGG || s->id == ITEM_ENDER_PEARL || s->id == ITEM_EXP_BOTTLE ||
+                 (s->id == ITEM_POTION && PotionItem::isThrowable(s->data)));
+}
+static bool s_tapped = false;
+#endif
+
 void GameMode::handleInput(unsigned int pressed, unsigned int held) {
 
     if (!g_level.player) return;
+#if defined(PLATFORM_ANDROID)
+    const bool tapped = s_tapped && (pressed & BTN_LTRIGGER);
+    if (tapped) s_tapped = false;
+    const bool throwing = !tapped && isThrown(g_level.player->inventory->getSelected());
+#else
+    const bool tapped = false, throwing = false;
+#endif
 
     if (g_worldBuilt) {
         const unsigned int real = pressed;
         pressed |= autoRepeatClicks(pressed, held);
         trackHit(real, pressed, held);
+#if defined(PLATFORM_ANDROID)
+        if (throwing && (held & BTN_LTRIGGER))
+            pressed = g_useItemDelay ? pressed & ~BTN_LTRIGGER : pressed | BTN_LTRIGGER;
+#endif
     }
 
     if (g_worldBuilt && g_level.player->isUsingItem()) {
@@ -468,7 +484,7 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
     if (g_worldBuilt) {
         ItemInstance* sel = g_level.player->inventory->getSelected();
 
-        if (sel && (sel->id == ITEM_SNOWBALL || sel->id == ITEM_EGG || sel->id == ITEM_ENDER_PEARL ||
+        if (!tapped && sel && (sel->id == ITEM_SNOWBALL || sel->id == ITEM_EGG || sel->id == ITEM_ENDER_PEARL ||
                     sel->id == ITEM_EXP_BOTTLE)) {
 
             const bool canThrow = !(sel->id == ITEM_ENDER_PEARL && g_level.player->riding);
@@ -602,20 +618,9 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
 
                 ItemInstance* usedSel = g_level.player->inventory->getSelected();
                 const int usedId = usedSel && !usedSel->isNull() ? usedSel->id : 0;
-                och::net::proto47::SlotData heldPkt;
-                if (usedSel && !usedSel->isNull()) {
-                    heldPkt.block_id = static_cast<std::int16_t>(usedSel->id);
-                    heldPkt.count = static_cast<std::uint8_t>(usedSel->count > 255 ? 255 : usedSel->count);
-                    heldPkt.damage = static_cast<std::uint16_t>(usedSel->data);
-                }
                 hintsUseItemOn(worldBlock(&g_world, hit.x, hit.y, hit.z));
-                bool consumed = g_gameMode->useItemOn(g_level.player->inventory->getSelected(),
+                bool consumed = !throwing && g_gameMode->useItemOn(g_level.player->inventory->getSelected(),
                                                       hit, &placedBlock);
-                if (g_remoteWorld && (consumed || placedBlock)) {
-                    och::net::RemoteClient::instance().send_placement(
-                        hit.x, hit.y, hit.z, hit.face, heldPkt,
-                        hit.clickX, hit.clickY, hit.clickZ);
-                }
                 if (placedBlock && usedId) hintsUseItem(usedId);
 
                 clickPlacedBlock(g_gameMode->isCreative() && placedBlock);
@@ -629,7 +634,8 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
         if (pressed & BTN_LTRIGGER) {
             ItemInstance* sel = g_level.player->inventory->getSelected();
 #if defined(PLATFORM_ANDROID)
-            if (gameModeTouchBlocks() && !inputTouchMayBlock()) return;
+            if (tapped || (gameModeTouchBlocks() && !inputTouchMayBlock())) return;
+            if (throwing) g_useItemDelay = USE_ITEM_DELAY_TICKS;
 #endif
             if (sel && !sel->isNull() && sel->getItem()) {
 
@@ -672,22 +678,15 @@ void gameModeInit(int gameType) {
     if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
     hintsInit(tutorial::tutorialMode());
 }
-bool gameModeIsCreative() {
-    return g_gameMode && g_gameMode->isCreative();
-}
-
 void gameModeSwitch(int gameType) {
     const bool creative = gameType == 1;
     if (!g_gameMode || g_gameMode->isCreative() == creative) return;
     gameModeMake(creative);
-    if (g_level.player && g_level.player->inventory)
-        g_level.player->inventory->setCreative(creative);
+    for (int i = 0; i < g_level.playerCount; i++) g_level.players[i]->inventory->setCreative(creative);
     if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
     LevelStorage::setActiveGameType(gameType);
     activeWorldSetGameMode(gameType);
 }
-
-void gameModeSetCreative(bool creative) { gameModeSwitch(creative ? 1 : 0); }
 void gameModeShutdown() {
     delete g_gameMode; g_gameMode = 0;
 
@@ -698,7 +697,7 @@ void gameModeShutdown() {
 
 static void hintsFrame() {
     LocalPlayer* p = g_level.player;
-    if (!p || !(g_hints || tutorial::tutorialMode())) return;
+    if (!p || g_level.currentPlayerIdx() || !(g_hints || tutorial::tutorialMode())) return;
     {
         HintsPlayer hp;
         hp.x = p->x; hp.y = p->y; hp.z = p->z;
@@ -719,6 +718,7 @@ static void hintsFrame() {
         g_world.dayTime = g_world.dayTime - g_world.dayTime % TICKS_PER_DAY + 8000L;
 
     static unsigned int s_frame = 0;
+    PLAYER_STATE(s_frame)
     if (++s_frame & 3) return;
     const float range = 5.0f;
     BlockHit bh = worldPick(&g_world, p->x, p->y, p->z, playerPickAim().yRot, playerPickAim().xRot, range);
@@ -1001,7 +1001,7 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
     s_hitPress = false;
     ItemInstance* sel = g_level.player->inventory->getSelected();
     Item* it = sel ? sel->getItem() : 0;
-    const bool splash = sel && sel->id == ITEM_POTION && PotionItem::isThrowable(sel->data);
+    const bool thrown = isThrown(sel);
 
     Entity* e = pickEntityOnViewRay(5.0f, blockDistOnViewRay(5.0f), false);
     if (e && e->getEntityTypeId() == EntityTypes::IdItemFrame) {
@@ -1014,11 +1014,15 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
         return BTN_LTRIGGER;
     }
     if (hold) {
-
-        if (once) *once = splash;
-        const bool use = (sel && (sel->id == ITEM_POTION || (sel->id == ITEM_BUCKET && sel->data == BUCKET_MILK))) ||
+        const bool use = thrown || (sel && (sel->id == ITEM_POTION || (sel->id == ITEM_BUCKET && sel->data == BUCKET_MILK))) ||
                          (it && it->getUseAnimation() == 4) || (it && it->isFood() && g_level.player->canEat(false));
         if (use) return BTN_LTRIGGER;
+
+        if (sel && sel->id == ITEM_EYE_OF_ENDER && !e &&
+            !worldPick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z, playerPickAim().yRot, playerPickAim().xRot, 5.0f).hit) {
+            if (once) *once = true;
+            return BTN_LTRIGGER;
+        }
         ArmorItem* armor = !e && sel ? ArmorItem::asArmor(*sel) : 0;
         if (armor && !g_level.player->getArmor(armor->getSlot())) { if (once) *once = true; return BTN_LTRIGGER; }
         if (!e) return BTN_RTRIGGER;
@@ -1027,7 +1031,8 @@ unsigned int gameModeTouchButton(bool hold, bool* once) {
         return BTN_LTRIGGER;
     }
     if (e) { s_hitPress = true; return BTN_RTRIGGER; }
-    return splash ? 0 : BTN_LTRIGGER;
+    s_tapped = thrown;
+    return BTN_LTRIGGER;
 }
 int gameModeTouchRide() {
     Entity* e = g_worldBuilt && g_level.player ? g_level.player->riding : 0;

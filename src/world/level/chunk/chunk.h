@@ -331,7 +331,7 @@ extern float g_gameRamp[16];
 #define BRIGHT_GAMMA_MAX 1.0f
 extern float g_brightGamma;
 
-extern float g_nightVision;
+extern bool g_nightVision;
 
 static inline float brightGammaApply(float b, float gamma) {
     if (gamma <= 0.0f) return b;
@@ -341,6 +341,9 @@ static inline float brightGammaApply(float b, float gamma) {
 }
 
 void chunkInitBrightRamp(void);
+
+void chunkRampGame(int dim);
+void chunkRampLook(int dim);
 
 #define ENTITY_LIGHT_FLOOR     0.0f
 static inline unsigned int brightColorFloored(int raw, float floorB) {
@@ -428,6 +431,12 @@ static inline int lightKeyEmit(int key, int emit) {
 }
 
 extern signed char g_keyNormal[256][3];
+#if MAX_LOCAL_PLAYERS > 1
+typedef signed char KeyNormals[256][3];
+const KeyNormals& keyNormalsAt(int x);
+#else
+#define keyNormalsAt(x) g_keyNormal
+#endif
 
 static inline void lightKeyNormal(float rampSky, float rampBlock, float floorB, signed char out[3]) {
     const float s = rampSky - floorB, bl = rampBlock - floorB, top = 1.0f - floorB;
@@ -637,12 +646,15 @@ static inline int quadVerts(int triVerts) { return triVerts; }
 static inline const DrawVertex& chunkTriVert(const DrawVertex* vb, int i) { return vb[i]; }
 #endif
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP)
 #include "render/gx/chunk_facing.h"
 #endif
 struct ChunkSection {
 #if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     ChunkFacing face[3];
+#elif defined(PLATFORM_PSP)
+    ChunkFacing face[1];
+    unsigned char link[6];
 #endif
     DrawVertex*  mesh;
     int          vertexCount;
@@ -764,7 +776,9 @@ unsigned chunkMeshPoolLargest();
 void chunkMeshPoolForget();
 unsigned chunkMeshPoolWant();
 
-bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n);
+struct ChunkFacing;
+bool chunkLayerStore(ChunkSection* s, DrawVertex** buf, int* cap, int* count, const DrawVertex* staging, int n,
+                     ChunkFacing* group = 0);
 
 static inline unsigned int chunkSectionBytes(const ChunkSection* s) {
     return (unsigned int)(s->meshCap + s->waterCap + s->leavesCap + s->noMipCap) * (unsigned int)sizeof(DrawVertex);

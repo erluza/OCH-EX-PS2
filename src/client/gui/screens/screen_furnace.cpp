@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "client/achievements.h"
 #include <cmath>
@@ -19,6 +20,7 @@
 
 extern Level g_level;
 bool g_furnaceOpen = false;
+PLAYER_STATE(g_furnaceOpen)
 
 static const float K = LCE_K;
 enum { G_ING, G_FUEL, G_RES, G_INV, G_USE };
@@ -58,7 +60,10 @@ static const int RESULT_SLOT_DOWN_OFFSET = -7;
 static const int FUEL_SLOT_DOWN_OFFSET   = -3;
 
 static FurnaceTileEntity* s_furnace = nullptr;
+PLAYER_STATE(s_furnace)
+
 static int s_fx, s_fy, s_fz;
+PLAYER_STATE(s_fx) PLAYER_STATE(s_fy) PLAYER_STATE(s_fz)
 static bool s_remote = false;
 static std::uint8_t s_remote_window_id = 0;
 static ItemInstance s_remote_slots[3];
@@ -247,6 +252,7 @@ struct LceFurnaceScreen : LceContainerScreen {
 };
 
 static LceFurnaceScreen s_screen;
+PLAYER_STATE(s_screen)
 Screen& lceFurnaceScreen() { return s_screen; }
 void lceFurnaceOpen(FurnaceTileEntity* fe) {
     s_furnace = fe;
