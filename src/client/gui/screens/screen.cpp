@@ -10,7 +10,7 @@
 
 extern bool g_worldBuilt;
 extern bool g_invOpen, g_creativeOpen;
-extern bool g_craftOpen, g_furnaceOpen, g_chestOpen, g_deadScreen, g_tradingOpen;
+extern bool g_craftOpen, g_furnaceOpen, g_chestOpen, g_deadScreen, g_tradingOpen, g_remoteCraftOpen;
 
 #if defined(PLATFORM_3DS)
 #include "render/c3d/ctr_screens.h"
@@ -88,6 +88,7 @@ Screen* overlayScreen() {
     if (g_furnaceOpen)  return &lceFurnaceScreen();
     if (LceContainerScreen::s_open) return LceContainerScreen::s_open;
     if (g_chestOpen)    return &lceChestScreen();
+    if (g_remoteCraftOpen) return &lceRemoteCraftScreen();
     if (g_creativeOpen && g_level.player) return &lceCreativeScreen();
     if (g_invOpen && g_level.player)      return &lceInventoryScreen();
     return 0;

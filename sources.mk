@@ -48,6 +48,7 @@ GAME_SRCS = \
 	src/client/gui/screens/screen_inventory.cpp \
 	src/client/gui/screens/screen_furnace.cpp \
 	src/client/gui/screens/screen_chest.cpp \
+	src/client/gui/screens/screen_remote_crafting.cpp \
 	src/client/gui/screens/screen_creative.cpp \
 	src/world/level/tile/entity/furnace_tile_entity.cpp \
 	src/world/level/tile/entity/mob_spawner_tile_entity.cpp \

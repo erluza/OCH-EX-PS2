@@ -62,6 +62,14 @@ unsigned char lceChestRemoteWindowId();
 void lceChestRemoteSetSlot(int slot, int blockId, int count, int damage);
 void lceChestRemoteClearSlot(int slot);
 
+Screen& lceRemoteCraftScreen();
+void lceRemoteCraftOpen(unsigned char windowId, const char* title);
+void lceRemoteCraftClose(unsigned char windowId);
+bool lceRemoteCraftIsOpen();
+unsigned char lceRemoteCraftWindowId();
+void lceRemoteCraftSetSlot(int slot, int blockId, int count, int damage);
+void lceRemoteCraftClearSlot(int slot);
+
 Screen& lceTradingScreen();
 void lceTradingRemoved();
 Screen& inBedScreen();

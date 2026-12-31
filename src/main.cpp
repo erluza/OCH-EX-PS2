@@ -486,14 +486,19 @@ static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
     if (windowId != 0) {
         const bool chestRemote = lceChestRemoteIsOpen() && windowId == (int)lceChestRemoteWindowId() && containerSlots > 0;
         const bool furnaceRemote = lceFurnaceRemoteIsOpen() && windowId == (int)lceFurnaceRemoteWindowId() && containerSlots > 0;
-        if (chestRemote || furnaceRemote) {
+        const bool craftRemote = lceRemoteCraftIsOpen() && windowId == (int)lceRemoteCraftWindowId() && containerSlots > 0;
+        if (chestRemote || furnaceRemote || craftRemote) {
             if (slotId >= 0 && slotId < containerSlots) {
+                const bool empty = (data.block_id < 0 || data.count == 0);
                 if (chestRemote) {
-                    if (data.block_id < 0 || data.count == 0) lceChestRemoteClearSlot(slotId);
+                    if (empty) lceChestRemoteClearSlot(slotId);
                     else lceChestRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
-                } else {
-                    if (data.block_id < 0 || data.count == 0) lceFurnaceRemoteClearSlot(slotId);
+                } else if (furnaceRemote) {
+                    if (empty) lceFurnaceRemoteClearSlot(slotId);
                     else lceFurnaceRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
+                } else {
+                    if (empty) lceRemoteCraftClearSlot(slotId);
+                    else lceRemoteCraftSetSlot(slotId, data.block_id, data.count, data.damage);
                 }
                 return;
             }
@@ -537,6 +542,8 @@ static void netApplyRemoteWindowItems(LocalPlayer* p,
         for (int i = 0; i < containerSlots; ++i) lceChestRemoteClearSlot(i);
     } else if (lceFurnaceRemoteIsOpen() && pkt.window_id == lceFurnaceRemoteWindowId() && containerSlots > 0) {
         for (int i = 0; i < containerSlots; ++i) lceFurnaceRemoteClearSlot(i);
+    } else if (lceRemoteCraftIsOpen() && pkt.window_id == lceRemoteCraftWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceRemoteCraftClearSlot(i);
     }
     for (std::size_t i = 0; i < pkt.slots.size(); ++i)
         netApplyRemoteSlot(p, pkt.window_id, static_cast<int>(i), pkt.slots[i], containerSlots);
@@ -623,14 +630,13 @@ static void netRemoteFrame() {
                                 t == "minecraft:dropper" || t == "minecraft:trapped_chest");
         if (lceChestRemoteIsOpen()) lceChestRemoteClose(lceChestRemoteWindowId());
         if (lceFurnaceRemoteIsOpen()) lceFurnaceRemoteClose(lceFurnaceRemoteWindowId());
+        if (lceRemoteCraftIsOpen()) lceRemoteCraftClose(lceRemoteCraftWindowId());
         if (chestLike) {
             lceChestOpenRemote(ow.title.c_str(), static_cast<int>(ow.slot_count), ow.window_id);
         } else if (t == "minecraft:furnace") {
             lceFurnaceOpenRemote(ow.window_id, ow.title.c_str());
         } else if (t == "minecraft:crafting_table") {
-            // Open local 3x3 crafting UI as a best-effort surface; slot sync is
-            // still server-authoritative via S30/S2F for the player inventory tail.
-            craftOpen(Recipe::SIZE_3X3);
+            lceRemoteCraftOpen(ow.window_id, ow.title.c_str());
         }
         // Other window types (enchant, anvil, beacon, brewing, villager)
         // are not wired yet; they remain tracked for S30/S2F player-inventory sync.
@@ -643,6 +649,9 @@ static void netRemoteFrame() {
         }
         if (lceFurnaceRemoteIsOpen() && lceFurnaceRemoteWindowId() == closedWindow) {
             lceFurnaceRemoteClose(closedWindow);
+        }
+        if (lceRemoteCraftIsOpen() && lceRemoteCraftWindowId() == closedWindow) {
+            lceRemoteCraftClose(closedWindow);
         }
     }
 
