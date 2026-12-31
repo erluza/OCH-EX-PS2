@@ -242,6 +242,7 @@ private:
     void handle_spawn_object(World* world, const proto47::SpawnObjectPacket& pkt);
     void handle_spawn_mob(World* world, const proto47::SpawnMobPacket& pkt);
     void handle_entity_equipment(const proto47::EntityEquipmentPacket& pkt);
+    void handle_animation(const proto47::AnimationPacket& pkt);
     void handle_entity_velocity(const proto47::EntityVelocityPacket& pkt);
     void handle_entity_teleport(const proto47::EntityTeleportPacket& pkt);
     void handle_entity_rel_move(const proto47::EntityRelMovePacket& pkt);

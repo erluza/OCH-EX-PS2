@@ -1084,6 +1084,15 @@ ReadResult<EntityEquipmentPacket> decode_entity_equipment(ByteReader& r) noexcep
     return {pkt, WireError::ok};
 }
 
+ReadResult<AnimationPacket> decode_animation(ByteReader& r) noexcept {
+    AnimationPacket pkt{};
+    const auto id = r.read_varint(); if (!id.ok()) return {pkt, id.error};
+    const auto anim = r.read_u8(); if (!anim.ok()) return {pkt, anim.error};
+    pkt.entity_id = id.value;
+    pkt.animation = anim.value;
+    return {pkt, WireError::ok};
+}
+
 ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept {
     EntityStatusPacket pkt{};
     const auto id = r.read_i32(); if (!id.ok()) return {pkt, id.error};

@@ -274,6 +274,8 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             handle_spawn_mob(world, ev.spawnMob); break;
         case proto47::SessionEventKind::entity_equipment:
             handle_entity_equipment(ev.entityEquipment); break;
+        case proto47::SessionEventKind::animation:
+            handle_animation(ev.animation); break;
         case proto47::SessionEventKind::entity_velocity:
             handle_entity_velocity(ev.entityVelocity); break;
         case proto47::SessionEventKind::entity_teleport:
@@ -664,6 +666,16 @@ void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerP
     p->yRot = yaw; p->yRotO = yaw; p->xRot = pitch; p->xRotO = pitch;
     g_level.addEntity(p);
     remote_entities_[pkt.entity_id] = p;
+}
+
+void RemoteClient::handle_animation(const proto47::AnimationPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Mob* m = static_cast<::Mob*>(it->second);
+    if (pkt.animation == 0) { // swing arm
+        m->swinging = true;
+        m->swingTime = -1;
+    }
 }
 
 void RemoteClient::handle_entity_equipment(const proto47::EntityEquipmentPacket& pkt) {

@@ -333,6 +333,12 @@ struct EntityEquipmentPacket {
     SlotData item{};
 };
 
+// S0B Animation.
+struct AnimationPacket {
+    std::int32_t entity_id{0};
+    std::uint8_t animation{0};
+};
+
 // S1A Entity Status.
 struct EntityStatusPacket {
     std::int32_t entity_id{0};
@@ -425,6 +431,7 @@ ReadResult<EntityLookRelMovePacket> decode_entity_look_rel_move(ByteReader& r) n
 ReadResult<EntityHeadLookPacket> decode_entity_head_look(ByteReader& r) noexcept;
 ReadResult<DestroyEntitiesPacket> decode_destroy_entities(ByteReader& r) noexcept;
 ReadResult<EntityEquipmentPacket> decode_entity_equipment(ByteReader& r) noexcept;
+ReadResult<AnimationPacket> decode_animation(ByteReader& r) noexcept;
 ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept;
 ReadResult<PlayerListItemPacket> decode_player_list_item(ByteReader& r) noexcept;
 WireError decode_entity_metadata_skip(ByteReader& r) noexcept;
