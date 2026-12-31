@@ -78,6 +78,7 @@ unsigned char lceRemoteSimpleWindowId();
 int lceRemoteSimpleContainerSlots();
 void lceRemoteSimpleSetSlot(int slot, int blockId, int count, int damage);
 void lceRemoteSimpleClearSlot(int slot);
+void lceRemoteSimpleSetProperty(int property, int value);
 
 void lceBrewingOpenRemote(unsigned char windowId, const char* title);
 void lceBrewingRemoteClose(unsigned char windowId);

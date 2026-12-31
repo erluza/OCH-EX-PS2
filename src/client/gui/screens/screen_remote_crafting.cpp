@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
 
 #include "client/gui/screens/abstract_container_screen.h"
 #if defined(PLATFORM_3DS)
@@ -97,6 +98,8 @@ static std::uint8_t s_remote_window_id = 0;
 static ItemInstance s_remote_slots[64];
 static int s_remote_slot_count = 0;
 static const char* s_title = "Container";
+static int s_props[16];
+static int s_prop_count = 0;
 
 static const LayoutDef* layoutFor(RemoteKind k) {
     static const LayoutDef craft { 10, 4, 220.0f, 245.0f, kCraft };
@@ -160,6 +163,16 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
     void drawUnder(MenuState& s) {
         drawTitle(s, s_title);
         drawGridLabel(s, def->ngrids - 2, "Inventory");
+        if (s_kind == RK_ANVIL && s_prop_count > 0 && s_props[0] > 0) {
+            char buf[64]; std::snprintf(buf, sizeof(buf), "Cost: %d", s_props[0]);
+            drawGridLabel(s, 0, buf);
+        } else if (s_kind == RK_ENCHANT && s_prop_count >= 3) {
+            char buf[96]; std::snprintf(buf, sizeof(buf), "Lv: %d %d %d", s_props[0], s_props[1], s_props[2]);
+            drawGridLabel(s, 0, buf);
+        } else if (s_kind == RK_BEACON && s_prop_count >= 1) {
+            char buf[64]; std::snprintf(buf, sizeof(buf), "Power: %d", s_props[0]);
+            drawGridLabel(s, 0, buf);
+        }
     }
 
     void remoteSetSlot(int slot, int blockId, int count, int damage) {
@@ -198,6 +211,8 @@ static void openKind(RemoteKind k, unsigned char windowId, const char* title) {
     s_remote_slot_count = def->containerSlots;
     s_title = title && title[0] ? title : (k == RK_ANVIL ? "Anvil" : k == RK_ENCHANT ? "Enchant" : k == RK_BEACON ? "Beacon" : k == RK_VILLAGER ? "Villager" : "Crafting");
     for (int i = 0; i < 64; ++i) s_remote_slots[i].setNull();
+    for (int i = 0; i < 16; ++i) s_props[i] = 0;
+    s_prop_count = 0;
     screenFor(k).openAsBlockScreen();
     g_remoteSimpleContainerOpen = true;
 }
@@ -210,7 +225,7 @@ void lceRemoteCraftClose(unsigned char windowId) {
     if (!s_remote || s_remote_window_id != windowId) return;
     screenFor(s_kind).removed();
     g_remoteSimpleContainerOpen = false;
-    s_remote = false; s_kind = RK_NONE; s_remote_window_id = 0; s_remote_slot_count = 0;
+    s_remote = false; s_kind = RK_NONE; s_remote_window_id = 0; s_remote_slot_count = 0; s_prop_count = 0;
 }
 bool lceRemoteCraftIsOpen() { return s_remote && g_remoteSimpleContainerOpen && s_kind == RK_CRAFT; }
 unsigned char lceRemoteCraftWindowId() { return s_remote_window_id; }
@@ -236,7 +251,7 @@ void lceRemoteSimpleClose(unsigned char windowId) {
     if (!s_remote || s_remote_window_id != windowId) return;
     screenFor(s_kind).removed();
     g_remoteSimpleContainerOpen = false;
-    s_remote = false; s_kind = RK_NONE; s_remote_window_id = 0; s_remote_slot_count = 0;
+    s_remote = false; s_kind = RK_NONE; s_remote_window_id = 0; s_remote_slot_count = 0; s_prop_count = 0;
 }
 bool lceRemoteSimpleIsOpen() { return s_remote && g_remoteSimpleContainerOpen && s_kind != RK_CRAFT; }
 bool lceRemoteSimpleAnyOpen() { return s_remote && g_remoteSimpleContainerOpen; }
@@ -244,3 +259,9 @@ unsigned char lceRemoteSimpleWindowId() { return s_remote_window_id; }
 int lceRemoteSimpleContainerSlots() { return s_remote_slot_count; }
 void lceRemoteSimpleSetSlot(int slot, int blockId, int count, int damage) { if (!s_remote) return; screenFor(s_kind).remoteSetSlot(slot, blockId, count, damage); }
 void lceRemoteSimpleClearSlot(int slot) { lceRemoteSimpleSetSlot(slot, -1, 0, 0); }
+
+void lceRemoteSimpleSetProperty(int property, int value) {
+    if (!s_remote || property < 0 || property >= 16) return;
+    s_props[property] = value;
+    if (property + 1 > s_prop_count) s_prop_count = property + 1;
+}

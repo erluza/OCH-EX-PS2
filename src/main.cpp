@@ -680,6 +680,8 @@ static void netRemoteFrame() {
             lceFurnaceRemoteSetProperty(wpp.property, wpp.value);
         } else if (lceBrewingRemoteIsOpen() && wpp.window_id == lceBrewingRemoteWindowId()) {
             lceBrewingRemoteSetProperty(wpp.property, wpp.value);
+        } else if (lceRemoteSimpleAnyOpen() && wpp.window_id == lceRemoteSimpleWindowId()) {
+            lceRemoteSimpleSetProperty(wpp.property, wpp.value);
         }
     }
 
