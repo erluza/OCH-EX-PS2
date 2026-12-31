@@ -19,8 +19,13 @@ void platformBoot() {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    // Handhelds such as the R36S (640x480) override the default 960x544
+    // window through the environment; the GL viewport follows the drawable.
+    int winW = 960, winH = 544;
+    if (const char* ew = getenv("MCPSP_W")) { int v = atoi(ew); if (v >= 320 && v <= 7680) winW = v; }
+    if (const char* eh = getenv("MCPSP_H")) { int v = atoi(eh); if (v >= 240 && v <= 4320) winH = v; }
     s_window = SDL_CreateWindow("Minecraft PlayStation Portable Edition", SDL_WINDOWPOS_CENTERED,
-                                SDL_WINDOWPOS_CENTERED, 960, 544, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+                                SDL_WINDOWPOS_CENTERED, winW, winH, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     if (!s_window || !SDL_GL_CreateContext(s_window)) {
         fprintf(stderr, "SDL window/GL: %s\n", SDL_GetError());
         exit(1);

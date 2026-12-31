@@ -1,3 +1,4 @@
+#include <new>
 #include "platform/fs.h"
 #include "world/level/storage/chunk_entities.h"
 #include "world/level/levelgen/tutorial_rules.h"
@@ -46,6 +47,7 @@ extern bool g_dimHopRespawn;
 #if defined(PLATFORM_GC)
 #include "platform/gc/gc.h"
 extern bool g_quitAfterSave;
+extern char* g_iconPng; extern size_t g_iconPngSize;
 #include <zlib.h>
 #endif
 #include <strings.h>
@@ -77,6 +79,10 @@ static void saveChunks(World* w, bool onlyDirty) {
     for (int i = 0; i < w->slotN * w->slotN; i++) {
         LevelChunk* c = &w->slots[i];
         if (!c->resident) continue;
+
+        // Multiplayer server terrain exists only in memory; never write it into
+        // a single-player region file, even on a full save-all.
+        if (c->remoteTransient) continue;
 
         if (worldSlotBusy(c)) continue;
         if (onlyDirty && !chunkStorageNeedsWrite(w, c)) continue;
@@ -151,13 +157,13 @@ static CompoundTag* readDatFile(const char* absDir, const char* name, int hdr,
             getLE(version, head + hdr - 8);
             bool headerOk = (hdr == 12) ? memcmp(head, magic, 3) == 0 : version >= 2;
             if (headerOk && size > 0 && size <= fsize - hdr) {
-                unsigned char* buf = (unsigned char*)malloc(size);
+                unsigned char* buf = new (std::nothrow) unsigned char[size];
                 if (buf && (int)fread(buf, 1, size, f) == size) {
                     MemReader mr(buf, size);
                     tag = NbtIo::read(&mr);
                     if (tag && mr.failed()) { tag->deleteChildren(); delete tag; tag = NULL; }
                 }
-                free(buf);
+                delete[] buf;
             }
         }
         fclose(f);
@@ -495,10 +501,10 @@ bool readRawFile(const char* absDir, const char* name, void* out, int size) {
             fseek(f, 0, SEEK_END);
             const long packed = ftell(f) - 12;
             fseek(f, 12, SEEK_SET);
-            unsigned char* z = packed > 0 && packed <= (long)compressBound(size) ? (unsigned char*)malloc(packed) : 0;
+            unsigned char* z = packed > 0 && packed <= (long)compressBound(size) ? new (std::nothrow) unsigned char[packed] : 0;
             uLongf got = size;
             ok = z && (long)fread(z, 1, packed, f) == packed && uncompress((Bytef*)out, &got, z, packed) == Z_OK && got == (uLongf)size;
-            free(z);
+            delete[] z;
         }
 #else
         if (ok) ok = (int)fread(out, 1, size, f) == size;
@@ -535,17 +541,17 @@ static const char* kGenWritesFile = "genwrites.dat";
 
 static void saveGenWrites(const char* dimDir) {
     const int bytes = 4 + worldGenWritesBytes();
-    unsigned char* buf = (unsigned char*)malloc(bytes);
+    unsigned char* buf = new (std::nothrow) unsigned char[bytes];
     if (!buf) return;
     const int n = worldGenWritesExport(buf + 4);
     putLE(buf, n);
     writeRawFile(dimDir, kGenWritesFile, buf, bytes);
-    free(buf);
+    delete[] buf;
 }
 
 static void loadGenWrites(const char* dimDir) {
     const int bytes = 4 + worldGenWritesBytes();
-    unsigned char* buf = (unsigned char*)malloc(bytes);
+    unsigned char* buf = new (std::nothrow) unsigned char[bytes];
     if (!buf) return;
 
     if (readRawFile(chunkScratchDir(dimDir).c_str(), kGenWritesFile, buf, bytes) ||
@@ -554,29 +560,29 @@ static void loadGenWrites(const char* dimDir) {
         getLE(n, buf);
         worldGenWritesImport(buf + 4, n);
     }
-    free(buf);
+    delete[] buf;
 }
 
 static const char* kCensusFile = "mobcensus.dat";
 
 static void saveCensus(const char* dimDir) {
     const int bytes = censusBytes();
-    unsigned char* buf = (unsigned char*)malloc(bytes);
+    unsigned char* buf = new (std::nothrow) unsigned char[bytes];
     if (!buf) return;
     censusExport(buf);
     writeRawFile(dimDir, kCensusFile, buf, bytes);
-    free(buf);
+    delete[] buf;
 }
 
 static void loadCensus(const char* dimDir) {
     censusReset();
     const int bytes = censusBytes();
-    unsigned char* buf = (unsigned char*)malloc(bytes);
+    unsigned char* buf = new (std::nothrow) unsigned char[bytes];
     if (!buf) return;
     if (readRawFile(chunkScratchDir(dimDir).c_str(), kCensusFile, buf, bytes) ||
         readRawFile(dimDir, kCensusFile, buf, bytes))
         censusImport(buf);
-    free(buf);
+    delete[] buf;
 }
 
 static const char* kGlobalsFile = "globals.dat";
@@ -727,6 +733,12 @@ bool save(World* w, const char* absDir, long long seed, int gameType, const char
         saveCensus(dimDir);
         saveGlobals(dimDir);
     }
+#if defined(PLATFORM_GC)
+    if (g_iconPng) {
+        if (FILE* f = fopen(join(absDir, "icon.png").c_str(), "wb")) { fwrite(g_iconPng, 1, g_iconPngSize, f); fclose(f); }
+        free(g_iconPng); g_iconPng = 0;
+    }
+#endif
     bool ok = saveLevelDat(w, absDir, seed, gameType, levelName, fullSave);
 
     g_level.savedDataStorage.save(absDir);
@@ -988,6 +1000,7 @@ void setActiveWorld(const char* absDir, long long seed, int gameType, const char
 const char* getActiveDir() { return s_activeDir; }
 long long getActiveSeed() { return s_activeSeed; }
 int getActiveGameType() { return s_activeGameType; }
+void setActiveGameType(int gameType) { s_activeGameType = gameType; }
 int getActiveWorldType() { return s_activeWorldType; }
 bool getActiveMapFeatures() { return s_activeMapFeatures; }
 bool getActiveBonusChest() { return s_activeBonusChest; }

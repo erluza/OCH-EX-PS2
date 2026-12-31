@@ -1,6 +1,7 @@
 
 #include "render/render_manager.h"
 void chunkMeshFree(void* p);
+void* chunkMeshBorrowOrAsk(__SIZE_TYPE__ n);
 #include "gpu/texture.h"
 #include "platform/sys.h"
 #include "util/prof.h"
@@ -346,7 +347,7 @@ int lumMode() {
 }
 bool lumAlphaBlend() { return lumMode() != 0; }
 
-void convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
+bool convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
     const int bpt = bitsPerTexel(p.fmt);
     const int rowBytes = p.stride * bpt / 8;
     const unsigned char* src = (const unsigned char*)p.px;
@@ -357,12 +358,12 @@ void convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
     const bool lum = t->lumAlpha && p.fmt == TEX_FMT_8888;
     const bool needConvert = lum || swz || p.fmt == TEX_FMT_4444 || p.fmt == TEX_FMT_5650 || p.stride != p.w ||
                              ((uintptr_t)src & 15) || (srcBytes & 15);
-    if (!needConvert) { t->conv = 0; return; }
+    if (!needConvert) { t->conv = 0; return true; }
     const int outBpt = t->psm == GS_PSM_32 ? 32 : t->psm == GS_PSM_16 ? 16 : bpt;
     const size_t outRow = (size_t)p.w * outBpt / 8;
     const size_t outBytes = (outRow * p.h + 15) & ~(size_t)15;
     unsigned char* out = alloc(outBytes);
-    if (!out) { t->conv = 0; return; }
+    if (!out) { t->conv = 0; return false; }
     memset(out, 0, outBytes);
 
     const unsigned char* lin = src;
@@ -402,9 +403,16 @@ void convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
     }
     free(tmp);
     t->conv = out;
+    return true;
 }
 
-unsigned char* heapAlloc(size_t n) { return (unsigned char*)memalign(64, n); }
+unsigned char* heapAlloc(size_t n) {
+    void* p = memalign(64, n);
+#if !defined(ALLOC_TRACE)
+    if (!p) p = chunkMeshBorrowOrAsk(n);
+#endif
+    return (unsigned char*)p;
+}
 unsigned char* frameAlloc(size_t n) { return (unsigned char*)arenaAlloc((int)n); }
 
 void buildClut(GsTex* t, const Pending& p, unsigned int* dst) {
@@ -461,8 +469,8 @@ int usableMips(const GsTex* t, const Pending& p) {
 
 bool makeResident(GsTex* t, const Pending& p, bool scratch) {
     if (t->convDirty) {
-        if (!scratch) free(t->conv);
-        convert(t, p, scratch ? frameAlloc : heapAlloc);
+        if (!scratch) chunkMeshFree(t->conv);
+        if (!convert(t, p, scratch ? frameAlloc : heapAlloc)) return false;
         if (t->psm == GS_PSM_8 || t->psm == GS_PSM_4) {
             if (!t->clut) t->clut = scratch ? (unsigned int*)arenaAlloc(1024) : (unsigned int*)memalign(64, 1024);
             if (t->clut) buildClut(t, p, t->clut);
@@ -653,8 +661,9 @@ void waitVsync() {
     WaitSema(s_vsyncSema);
 
     if (g_fpsCap30) {
-        // Default PS2 cap (the "60 FPS" unlock option is off): pace to 35 FPS
-        // instead of waiting two vblanks (25 FPS PAL / 30 FPS NTSC).
+        // With "60 FPS" off (no longer the PS2 default since the upstream
+        // 2.1.3 sync): pace to 35 FPS instead of waiting two vblanks
+        // (25 FPS PAL / 30 FPS NTSC).
         static unsigned long long s_nextUs = 0;
         const unsigned long long period = 1000000ull / 35ull;
         unsigned long long now = sysTimeUs64();
@@ -667,6 +676,30 @@ void waitVsync() {
         s_nextUs = (now > s_nextUs + period ? now : s_nextUs) + period;
     }
     s_presentedAt = s_vblanks;
+}
+
+const int LATE_MARGIN_US = 6000;
+unsigned int s_workFrom = 0;
+int s_workWorst = 40000, s_lateHold = 60;
+unsigned int s_lateUs = 0, s_lateMiss = 0;
+void lateStart(unsigned int drawn, unsigned int refreshes) {
+
+    static const bool pal = graph_get_region() == GRAPH_MODE_PAL;
+    const int refreshUs = !s_prog && pal ? 20000 : 16683;
+    // PS2's capped mode paces to 35 FPS in waitVsync(), not two vblanks.
+    const int slot = g_fpsCap30 ? 1000000 / 35 : refreshUs;
+    int work = s_workFrom ? (int)(drawn - s_workFrom) : slot;
+    if (work > slot || work < 0) work = slot;
+
+    s_workWorst = work > s_workWorst ? work : s_workWorst - (s_workWorst - work) / 64;
+    if (s_lateUs && refreshes > (g_fpsCap30 ? 2u : 1u)) { s_lateHold = 60; s_lateMiss++; }
+    s_lateUs = 0;
+    if (s_lateHold > 0) s_lateHold--;
+    else {
+        const int spare = slot - s_workWorst - LATE_MARGIN_US;
+        if (spare > 1000) { s_lateUs = (unsigned int)spare; sysSleepUs(s_lateUs); }
+    }
+    s_workFrom = sysTimeUs();
 }
 
 u64 zbufReg(bool write) { return GS_SET_ZBUF(PAGE_Z, GS_ZBUF_16S, write ? 0 : 1); }
@@ -1522,7 +1555,7 @@ bool vuDraw(Renderer::ePrimitiveType prim, int count, const void* data, Renderer
     { const unsigned long long t = diagUs(); s_td.vuState += t - tv; tv = t; }
     int batches = 0, drawn = 0;
     for (size_t r = 0; r < s_runCount.size(); r++) { batches += (s_runCount[r] + VU_BATCH - 1) / VU_BATCH; drawn += s_runCount[r]; }
-    const int need = VU_CONST_QW + 4 + batches * 9 + 8;
+    const int need = VU_CONST_QW + 4 + batches * 10 + 8;
     if (s_vuOpen && vUsedQw() + need > VIFQ) vuPhaseClose();
     if (need > VIFQ) return false;
     vuPhaseOpen();
@@ -1926,7 +1959,7 @@ bool vuDrawGen(Renderer::ePrimitiveType prim, int count, const void* data, Rende
 
     int batches = 0, drawn = 0;
     for (size_t r = 0; r < s_runCount.size(); r++) { batches += (s_runCount[r] + fmt.batch - 1) / fmt.batch; drawn += s_runCount[r]; }
-    const int need = VU_CONST_QW + 4 + batches * 9 + 8;
+    const int need = VU_CONST_QW + 4 + batches * 10 + 8;
     if (s_vuOpen && vUsedQw() + need > VIFQ) vuPhaseClose();
     if (need > VIFQ) return false;
     vuPhaseOpen();
@@ -2346,9 +2379,11 @@ void Renderer::EndFrame() {
     pktSend(true);
     draw_wait_finish();
     const unsigned long long tGs = diagUs();
+    const unsigned int drawn = sysTimeUs();
     s_td.gsDrain += tGs - tEnd;
     profEnd(PROF_GESYNC);
     profBegin(PROF_VBLANK);
+    const unsigned int shownAt = s_presentedAt;
     waitVsync();
     profEnd(PROF_VBLANK);
     {
@@ -2363,6 +2398,7 @@ void Renderer::EndFrame() {
     graph_set_framebuffer(1, fbp, FBW, GS_PSM_16S, 0, 0);
     s_drawBuf ^= 1;
     s_frameId++;
+    lateStart(drawn, s_presentedAt - shownAt);
     profFrameEnd();
     if (PS2_DIAG && s_frameId % 120 == 0) {
         printf("[PS2R] f=%u draws=%d tex=%d bindFail=%d up=%d upKB=%d tris=%d sends=%d texCache=%d fmt=%d %dx%d\n",
@@ -2396,6 +2432,7 @@ void Renderer::EndFrame() {
         memset(&s_vud, 0, sizeof s_vud);
         printf("[PS2R]  vu ms/frame: class=%.1f split(incl. EE draws)=%.1f bind+state=%.1f emit(+phase syncs)=%.1f\n",
                s_td.vuClass / 120000.0, s_td.vuSplit / 120000.0, s_td.vuState / 120000.0, s_td.vuEmit / 120000.0);
+        printf("[PS2R]  late start: slept %u us, slowest frame %d us, missed %u\n", s_lateUs, s_workWorst, s_lateMiss);
         printf("[PS2R]  gs drain (last send + GS finishing) ms/frame=%.1f\n", s_td.gsDrain / 120000.0);
         printf("[PS2R]  ms/frame: total=%.1f vu=%.1f eeChunk=%.1f otherDraws=%.1f vuSync=%.1f endFrame+vsync=%.1f (rest = game)\n",
                s_td.frame / 120000.0, s_td.vu / 120000.0, s_td.eeChunk / 120000.0, s_td.other / 120000.0,

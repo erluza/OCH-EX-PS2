@@ -299,6 +299,17 @@ MobAnim mobAnimSetup(Mob* mob, float rot, float a) {
     m.headYaw = (mob->yHeadRotO + dHead * a) - m.bodyRot;
     while (m.headYaw > 180.0f) m.headYaw -= 360.0f;
     while (m.headYaw < -180.0f) m.headYaw += 360.0f;
+
+    if (mob->riding && mob->riding->isMob()) {
+        const Mob* on = (const Mob*)mob->riding;
+        const float head = m.bodyRot + m.headYaw;
+        m.bodyRot = on->yBodyRotO + Mth::wrapDegrees(on->yBodyRot - on->yBodyRotO) * a;
+        float diff = Mth::wrapDegrees(head - m.bodyRot);
+        diff = diff < -85.0f ? -85.0f : diff > 85.0f ? 85.0f : diff;
+        m.bodyRot = head - diff;
+        if (diff * diff > 50.0f * 50.0f) m.bodyRot += diff * 0.2f;
+        m.headYaw = Mth::wrapDegrees(head - m.bodyRot);
+    }
     m.pitch = mob->xRotO + (mob->xRot - mob->xRotO) * a;
     m.speed = mob->walkAnimSpeedO + (mob->walkAnimSpeed - mob->walkAnimSpeedO) * a;
     if (m.speed > 1.0f) m.speed = 1.0f;

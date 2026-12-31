@@ -6,6 +6,7 @@
 #define TILE_MAX_BOXES 5
 #endif
 
+#include <new>
 #include "world/level/dimension.h"
 #include "world/level/levelgen/level_source.h"
 
@@ -91,6 +92,11 @@ struct LevelChunk {
     bool resident;
 
     bool unsaved;
+
+    // Multiplayer client-sync: chunk came from a remote Java server and must
+    // never be written into a local save (even by a full save-all). Cleared when
+    // the ring slot is recycled for locally generated/loaded terrain.
+    bool remoteTransient;
 
     bool terrainPopulated;
 
@@ -237,7 +243,8 @@ static inline void worldSlotsReset(World* w) {
     for (int i = 0; i < w->slotN * w->slotN; i++) {
         LevelChunk* c = &w->slots[i];
         c->x = c->z = 0;
-        c->resident = false; c->unsaved = false; c->terrainPopulated = false;
+        c->resident = false; c->unsaved = false; c->remoteTransient = false;
+        c->terrainPopulated = false;
         c->generating = false; c->stage = 0;
     }
 }
@@ -373,7 +380,7 @@ static inline void worldDataPut(World* w, int i, unsigned char v) {
     if (!pg) {
 
         if (!(v & 0x0F)) return;
-        pg = (unsigned char*)calloc(1, WORLD_DATA_PAGE);
+        pg = new (std::nothrow) unsigned char[WORLD_DATA_PAGE]();
         if (!pg) return;
         w->dataPages++;
 
@@ -392,7 +399,7 @@ static inline void worldDataColumnPut(World* w, int x, int z, const unsigned cha
         int i = 0;
         while (i < WORLD_DATA_PAGE && !src[i]) i++;
         if (i == WORLD_DATA_PAGE) return;
-        pg = (unsigned char*)calloc(1, WORLD_DATA_PAGE);
+        pg = new (std::nothrow) unsigned char[WORLD_DATA_PAGE]();
         if (!pg) return;
         w->dataPages++;
         w->dataCol[col] = pg;
@@ -736,6 +743,7 @@ void lightQueuesReserve(World* w);
 
 bool         lightAlloc(World* w);
 void         lightFree(World* w);
+void         lightReserve(World* w, void* (*ask)(size_t));
 void         lightClearAll(World* w);
 unsigned int lightBytes(const World* w);
 
@@ -760,6 +768,8 @@ void         lightLoadChunk(World* w, int cx, int cz,
 
 void worldScheduleTick(World* w, int x, int y, int z, unsigned char id, int tickDelay);
 void worldTick(World* w);
+void worldRunTileEvents(World* w);
+void worldClearTileEvents();
 void worldUpdateNeighbors(World* w, int x, int y, int z, unsigned char id);
 
 void liquidFlow(const World* w, int x, int y, int z, unsigned char id,

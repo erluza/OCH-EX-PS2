@@ -52,7 +52,7 @@ unsigned int g_textureFailHeapBig  = 0;
 static unsigned int probeLargestBlock(void) {
 
     for (unsigned int sz = 1u << 24; sz >= 4096u; sz >>= 1) {
-        void* p = malloc(sz);
+        void* volatile p = malloc(sz);
         if (p) { free(p); return sz; }
     }
     return 0;
@@ -71,7 +71,10 @@ static void markFailed(const char* path, const char* why, bool optional = false)
     if (optional) return;
     g_textureLoadFailures++;
     {
-#if defined(PLATFORM_PC) && !defined(PLATFORM_ANDROID)
+#if defined(PLATFORM_PC) && !defined(PLATFORM_ANDROID) && defined(__GLIBC__) && \
+    (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+        // mallinfo2 arrived in glibc 2.33; older handheld firmwares (R36S
+        // ArkOS-class images ship glibc 2.31) only provide legacy mallinfo().
         struct mallinfo2 mi = mallinfo2();
 #else
         struct mallinfo mi = mallinfo();
@@ -115,6 +118,14 @@ static inline unsigned short pack16(const unsigned char* s, int psm) {
     return (unsigned short)(((s[2] >> 3) << 11) | ((s[1] >> 2) << 5) | (s[0] >> 3));
 }
 
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP) || \
+    (defined(PLATFORM_PS2) && !defined(ALLOC_TRACE))
+#define TEX_BORROW 1
+#endif
+#if TEX_BORROW
+void* chunkMeshBorrow(size_t n);
+void chunkMeshFree(void* p);
+#endif
 static void* texAlloc(bool wantVram, size_t bytes, bool* gotVram) {
 #if !TEXTURE_USE_VRAM
     wantVram = false;
@@ -123,13 +134,24 @@ static void* texAlloc(bool wantVram, size_t bytes, bool* gotVram) {
         if (void* v = g_renderer.TextureMemAlloc((unsigned int)bytes)) { *gotVram = true; return v; }
     }
     *gotVram = false;
-    return memalign(64, bytes);
+    void* p = memalign(64, bytes);
+#if TEX_BORROW
+    if (!p) p = chunkMeshBorrow(bytes);
+#endif
+    return p;
 }
 
 static void texFree(bool vram, void* p) {
     if (!p) return;
     if (vram) g_renderer.TextureMemFree(p);
-    else { g_renderer.TextureForget(p); free(p); }
+    else {
+        g_renderer.TextureForget(p);
+#if TEX_BORROW
+        chunkMeshFree(p);
+#else
+        free(p);
+#endif
+    }
 }
 
 struct PreFile { char path[96]; unsigned char* data; unsigned int size; };
@@ -275,6 +297,10 @@ static bool textureLoadPsmRaw(const char* path, Texture* out, int psm, bool want
 
     int texW = nextPow2(w);
     int texH = nextPow2(h);
+#if defined(PLATFORM_WII)
+
+    if (psm == TEX_FMT_5650) { texW = (w + 7) & ~7; texH = (h + 7) & ~7; }
+#endif
 
     const bool is16 = (psm == TEX_FMT_4444 || psm == TEX_FMT_5551 || psm == TEX_FMT_5650);
     const size_t bpp = is16 ? 2 : 4;
@@ -384,7 +410,7 @@ bool textureLoadMipLevel(Texture* tex, int level, const char* path) {
     void* data = texAlloc(tex->vram, (size_t)w * h * 4, &gotVram);
     if (!data) { pngClose(png); return false; }
 
-    if (tex->vram && !gotVram) { free(data); pngClose(png); return false; }
+    if (tex->vram && !gotVram) { texFree(false, data); pngClose(png); return false; }
 
     for (int y = 0; y < h; y++)
         if (!pngReadRow(png, (unsigned char*)data + (size_t)y * w * 4)) {
@@ -573,7 +599,7 @@ void textureGenMips(Texture* tex, int minSize) {
             tex->mip[i] = texAlloc(tex->vram, (size_t)dstW * dstH * 4, &gotVram);
             if (!tex->mip[i]) break;
 
-            if (tex->vram && !gotVram) { free(tex->mip[i]); tex->mip[i] = 0; break; }
+            if (tex->vram && !gotVram) { texFree(false, tex->mip[i]); tex->mip[i] = 0; break; }
         }
         downsample2x(src, w, h, (unsigned char*)tex->mip[i]);
         dcacheFlush(tex->mip[i], (size_t)dstW * dstH * 4);

@@ -48,7 +48,8 @@ static void evict(World* w, int slotIdx) {
 
     if (!worldSlotBusy(c)) {
         if (g_chunkEntityHooks.leaving) g_chunkEntityHooks.leaving(w, c->x, c->z);
-        if (chunkStorageNeedsWrite(w, c)) chunkStorageSaveAsync(w, c->x, c->z);
+        if (!c->remoteTransient && chunkStorageNeedsWrite(w, c))
+            chunkStorageSaveAsync(w, c->x, c->z);
         if (g_chunkEntityHooks.drop) g_chunkEntityHooks.drop(w, c->x, c->z);
     }
     chunkDropPendingTail(c);
@@ -61,7 +62,7 @@ static void evict(World* w, int slotIdx) {
 
     for (int i = 0; i < 256; i++) {
         unsigned char** pg = &w->dataCol[(slotIdx << 8) | i];
-        if (*pg) { free(*pg); *pg = 0; w->dataPages--; }
+        if (*pg) { delete[] *pg; *pg = 0; w->dataPages--; }
     }
     memset(&w->heightmap[slotIdx << 8], 0, 256);
     if (w->rainHeight) memset(&w->rainHeight[slotIdx << 8], 255, 256);
@@ -104,6 +105,7 @@ static void claim(World* w, int cx, int cz) {
     LevelChunk* c = &w->slots[slot];
     c->x = cx; c->z = cz;
     c->unsaved = false;
+    c->remoteTransient = false;  // recycled slot starts as local terrain
     c->terrainPopulated = false;
     c->stage = ST_DONE;
     chunkDropPendingTail(c);
@@ -111,6 +113,16 @@ static void claim(World* w, int cx, int cz) {
 
     c->resident = true;
     chunkInitLazy(&w->chunks[slot], cx * 16, cz * 16);
+}
+
+void chunkCacheAdoptRemote(World* w, int cx, int cz) {
+    claim(w, cx, cz);  // evict/recycle the old slot, set x/z/resident, chunkInitLazy
+    LevelChunk* c = worldSlot(w, cx, cz);
+    c->terrainPopulated = true;
+    c->unsaved = false;          // no dirty local changes
+    c->remoteTransient = true;  // never persist server terrain to a save
+    c->generating = false;
+    c->stage = ST_DONE;
 }
 
 static bool s_pend = false;

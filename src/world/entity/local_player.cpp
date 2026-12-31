@@ -29,6 +29,7 @@ extern World g_world;
 
 bool  g_lookCatchUp = false;
 int   g_autoJump = 1;
+int   g_autoSwim = 1;
 
 int g_fineAim = 1;
 float g_sensitivity = 1.0f;
@@ -277,7 +278,7 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     bool jumping = (btn & BTN_START) != 0 || autoJumpTime > 0;
 
     const bool inWater = isInWater();
-    if (inWater && yf > 0.0f && !onMount) jumping = true;
+    if (g_autoSwim && inWater && yf > 0.0f && !onMount) jumping = true;
 
     const bool inLiquid = inWater || isInLava();
 
@@ -297,9 +298,12 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     static bool s_jumpEatenByDismount = false;
     if (!(btn & BTN_START)) s_jumpEatenByDismount = false;
 
-    if (jumping && onMount) {
-        ride(0);
-        s_jumpEatenByDismount = true;
+    static int s_heldSinceBoarding = 0;
+    s_heldSinceBoarding = onMount ? s_heldSinceBoarding & btn : btn;
+    const int pressed = btn & ~s_heldSinceBoarding;
+
+    if (onMount) {
+        if (pressed & BTN_START) { ride(0); s_jumpEatenByDismount = true; }
     } else if (jumping) {
         if (inLiquid)                            yd += 0.04f;
         else if (onGround && !s_jumpEatenByDismount) jumpFromGround();
@@ -316,7 +320,7 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     else if (downNow && !prevSneakBtn) sneaking = !sneaking;
     prevSneakBtn = downNow;
 
-    if (riding && sneaking) { ride(0); sneaking = false; }
+    if (riding) { if ((pressed & BTN_DOWN) && !flying) ride(0); sneaking = false; }
     if (sneaking) { xs *= 0.3f; yf *= 0.3f; }
 
     if (isUsingItem()) { xs *= 0.2f; yf *= 0.2f; }

@@ -1,5 +1,6 @@
 
 #include "platform/input.h"
+#include <algorithm>
 #include "client/achievements.h"
 #include "world/level/game_options.h"
 #include "client/renderer/entity/ender_dragon_renderer.h"
@@ -37,6 +38,7 @@
 #include "world/level/tile/redstone_ore.h"
 #include "world/item/crafting/recipe.h"
 #include "client/gui/hud.h"
+#include "net/client_sync.h"
 #include "util/prof.h"
 
 #include <cmath>
@@ -76,7 +78,12 @@ static const float DEG2RAD = 3.14159265f / 180.0f;
 bool g_saveRequested = false;
 bool g_saveIsAuto = false;
 
+bool g_remoteWorld = false;
+bool g_remoteAwaitingSpawn = false;
+
 bool g_quitAfterSave = false;
+
+namespace och { namespace net { void remote_client_world_released(); } }
 int  g_dimHopTarget = DIM_NO_HOP;
 int  g_dimHopFrom = DIM_OVERWORLD;
 
@@ -85,6 +92,9 @@ bool g_dimHopEntry = false;
 bool g_dimHopRespawn = false;
 
 void playerRequestDimensionChange(int target) {
+    // Remote dimensions are not part of the current Protocol-47 bootstrap; do
+    // not trigger the single-player save/teardown state machine.
+    if (g_remoteWorld) return;
     if (g_dimHopTarget != DIM_NO_HOP) return;
     g_dimHopTarget = target;
     g_saveRequested = true;
@@ -194,6 +204,43 @@ void playerRespawnPlace() {
     p->resetPos(true);
 }
 
+void playerRequestRemoteRespawn() {
+    LocalPlayer* p = g_level.player;
+    if (!g_remoteWorld || !p) return;
+
+    // Ask the server to respawn this entity. Do not call the local spawn
+    // placement path: the authoritative S08 after S07 supplies coordinates.
+    och::net::RemoteClient::instance().send_respawn_request();
+
+    p->health = p->getMaxHealth();
+    p->foodData = FoodData();
+    p->setSprinting(false);
+    p->deathTime = 0;
+    p->hurtTime = 0;
+    p->invulnerableTime = 0;
+    p->onFire = 0;
+    p->removeAllEffects();
+
+    g_deadScreen = false;
+    g_remoteAwaitingSpawn = true;
+}
+
+static void gameChatOpen() {
+    if (!g_remoteWorld || !g_worldBuilt || !g_level.player) return;
+    if (g_deadScreen || g_paused || g_optionsOpen || g_gameInfoOpen ||
+        g_invOpen || g_creativeOpen || g_craftOpen || g_furnaceOpen ||
+        g_chestOpen || g_tradingOpen || LceContainerScreen::s_open)
+        return;
+    startOsk(OSK_TARGET_CHAT, "Chat / command:", "", 100);
+}
+
+void gameChatSubmit(const char* text) {
+    if (text == nullptr) return;
+    while (*text == ' ' || *text == '\t') ++text;
+    if (*text == '\0' || !g_remoteWorld) return;
+    och::net::RemoteClient::instance().send_chat_message(text);
+}
+
 void releaseWorldAndPlayer() {
     extern void skyFreeStars(void);
     extern void cloudFreeMesh(void);
@@ -218,6 +265,9 @@ void releaseWorldAndPlayer() {
     delete g_level.player; g_level.player = 0;
     gameModeShutdown();
     g_worldBuilt = false;
+    g_remoteWorld = false;
+    g_remoteAwaitingSpawn = false;
+    och::net::remote_client_world_released();
     dimensionApply(DIM_OVERWORLD);
     soundPlayRecord(-1, 0, 0, 0);
 }
@@ -254,6 +304,7 @@ void quitToMenuNoSave(MenuState& s) {
     }
 
     releaseWorldAndPlayer();
+    gameLoadStateReset();
 
     LevelStorage::discardUnsaved(activeDir);
 
@@ -295,6 +346,20 @@ void playerHoldBack(LocalPlayer* pl, float ox, float oy, float oz, float oslide,
     }
 }
 
+static bool s_lookLive = false;
+static float s_lookAhead = 0.0f;
+void playerLookLate() {
+    extern bool g_looseSticks;
+    if (!g_looseSticks || !s_lookLive || !g_level.player) return;
+    s_lookLive = false;
+    InputPad pad;
+    inputSticks(&pad);
+    s_lookAhead = (nowSeconds() - g_timerLast) * TICKS_PER_SECOND;
+    if (s_lookAhead < 0.0f) s_lookAhead = 0.0f;
+    if (s_lookAhead > 2.0f) s_lookAhead = 2.0f;
+    g_level.player->stickFrame(pad.lx, pad.ly, pad.rx, pad.ry, s_lookAhead);
+}
+
 static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned char ly,
                      unsigned char rx = 128, unsigned char ry = 128) {
 
@@ -311,7 +376,8 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 
     if (g_level.player) soundSetListener(g_level.player->x, g_level.player->y, g_level.player->z);
     g_timerPassed += passed * TICKS_PER_SECOND;
-    if (g_level.player) g_level.player->stickFrame(lx, ly, rx, ry, passed * TICKS_PER_SECOND);
+    if (g_level.player) g_level.player->stickFrame(lx, ly, rx, ry, std::max(0.0f, passed * TICKS_PER_SECOND - s_lookAhead));
+    s_lookAhead = 0.0f;
     int ticks = (int)g_timerPassed;
     g_timerPassed -= ticks;
     if (ticks > MAX_TICKS_PER_UPDATE) ticks = MAX_TICKS_PER_UPDATE;
@@ -366,7 +432,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
         if (g_worldBuilt && g_level.player) particlesTick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z);
         profEnd(PROF_TPART);
 
-        if (g_worldBuilt && g_autosave > 0 && !gameOption(HOST_DISABLE_SAVING)) {
+        if (g_worldBuilt && !g_remoteWorld && g_autosave > 0 && !gameOption(HOST_DISABLE_SAVING)) {
             ++g_autosaveTick;
 
             int remaining = g_autosave - g_autosaveTick;
@@ -384,6 +450,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 }
 
 void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
+    s_lookLive = false;
 
     static unsigned int s_swallow = 0;
     static bool s_uiOwned = false;
@@ -598,6 +665,7 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
             optionSetIndex(c, r, on);
             if (optionFind("Show Coordinates", &c, &r)) optionSetIndex(c, r, on);
         }
+        if (x.chatPressed) gameChatOpen();
     }
 #endif
 
@@ -676,6 +744,7 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
     gameModeHandleInput(pressed, pad.buttons);
 
     runTicks(s, pad.buttons, pad.lx, pad.ly, pad.rx, pad.ry);
+    s_lookLive = true;
 }
 
 void playerSpawnEnsure() {

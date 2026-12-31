@@ -185,7 +185,11 @@ static void trimOpened() {
     }
 }
 
+#if defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
+#define NAMES_CACHE "data/skinpacks/names2.txt"
+#else
 #define NAMES_CACHE "data/skinpacks/names.txt"
+#endif
 struct NameLine { char file[64]; unsigned int size; bool ok; char name[48]; };
 static NameLine s_names[MAX_PACKS];
 static int s_nameCount = 0;

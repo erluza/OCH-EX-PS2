@@ -14,6 +14,7 @@ namespace {
 
 const char* kItems[] = {
     "Play Game",
+    "Multiplayer",
     "Achievements",
     "Help & Options",
     "Exit Game",
@@ -72,10 +73,11 @@ void MainScreen::handleInput(LceState& s, unsigned int pressed, unsigned int hel
 
     if (pressed & BTN_CROSS) {
         switch (s.mainSel) {
-            case 0: lceGoTo(s, LCE_STARTGAME);   break;
-            case 1: lceGoTo(s, LCE_ACHIEVEMENTS); break;
-            case 2: lceGoTo(s, LCE_HELPOPTIONS); break;
-            default: appRequestExit();           break;
+            case 0: lceGoTo(s, LCE_STARTGAME);    break;
+            case 1: lceGoTo(s, LCE_SERVERS);      break;
+            case 2: lceGoTo(s, LCE_ACHIEVEMENTS); break;
+            case 3: lceGoTo(s, LCE_HELPOPTIONS);  break;
+            default: appRequestExit();            break;
         }
     }
 }

@@ -1,9 +1,5 @@
-#if defined(PLATFORM_ANDROID)
 #include "platform/path.h"
 #define PACK_FILE(rel) assetPath(rel)
-#else
-#define PACK_FILE(rel) (rel)
-#endif
 #include "client/skin/skin_pack.h"
 
 #include <cstdio>

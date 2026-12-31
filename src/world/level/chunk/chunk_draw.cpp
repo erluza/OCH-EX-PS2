@@ -67,6 +67,7 @@ float chunkPackDecodeY(int q, int oy) { return (float)q / (float)POS_ENC + oy; }
 
 static MeshPool* s_pool = 0;
 static unsigned s_poolBytes = 0;
+static void* s_poolMem = 0;
 static MeshPool* s_spare = 0;
 static const unsigned SPARE_BYTES = 256u << 10;
 static SysSema s_poolLock = -1;
@@ -77,6 +78,7 @@ void chunkMeshPoolInit(void* mem, unsigned bytes) {
     alignas(MeshPool) static char room[sizeof(MeshPool)];
     s_pool = new (room) MeshPool(mem, bytes);
     s_poolBytes = bytes;
+    s_poolMem = mem;
 #if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
     if (void* spare = memalign(64, SPARE_BYTES)) {
         alignas(MeshPool) static char spareRoom[sizeof(MeshPool)];
@@ -85,6 +87,7 @@ void chunkMeshPoolInit(void* mem, unsigned bytes) {
 #endif
 }
 unsigned chunkMeshPoolBytes() { return s_pool ? s_poolBytes : 0; }
+void* chunkMeshPoolMem() { return s_poolMem; }
 
 static volatile unsigned s_want = 0;
 void chunkMeshPoolForget() { s_want = 0; }
@@ -129,17 +132,28 @@ void chunkMeshFree(void* p) {
     sysSemaSignal(s_poolLock);
 }
 
-#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX)
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP) || \
+    (defined(PLATFORM_PS2) && !defined(ALLOC_TRACE))
 unsigned g_newBorrowed = 0;
-static void* newOrNull(size_t n) {
-    void* p = malloc(n ? n : 1);
-    if (p || !s_pool) return p;
+
+void* chunkMeshBorrow(size_t n) {
+    if (!s_pool) return 0;
     sysSemaWait(s_poolLock);
-    if (s_spare) p = s_spare->alloc(n);
+    void* p = s_spare ? s_spare->alloc(n) : 0;
     if (!p) p = s_pool->alloc(n);
     if (p) g_newBorrowed++;
     sysSemaSignal(s_poolLock);
     return p;
+}
+
+void* chunkMeshBorrowOrAsk(size_t n) {
+    void* p = chunkMeshBorrow(n);
+    if (!p && s_pool && n > s_want) s_want = (unsigned)n;
+    return p;
+}
+static void* newOrNull(size_t n) {
+    void* p = malloc(n ? n : 1);
+    return p ? p : chunkMeshBorrow(n);
 }
 void* operator new(size_t n) { void* p = newOrNull(n); if (!p) abort(); return p; }
 void* operator new[](size_t n) { return operator new(n); }
@@ -150,6 +164,15 @@ void operator delete[](void* p) noexcept { chunkMeshFree(p); }
 void operator delete(void* p, size_t) noexcept { chunkMeshFree(p); }
 void operator delete[](void* p, size_t) noexcept { chunkMeshFree(p); }
 #endif
+
+void* chunkWorkAlloc(size_t n) {
+    void* p = memalign(16, n);
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP) || \
+    (defined(PLATFORM_PS2) && !defined(ALLOC_TRACE))
+    if (!p) p = chunkMeshBorrow(n);
+#endif
+    return p;
+}
 
 static size_t vboBytes(size_t b) {
     if (b <= 4096) return (b + 63) & ~(size_t)63;
@@ -289,8 +312,11 @@ unsigned int lightKeyRGB(int key, float floorMin) {
     if (key == LIGHT_KEY_LIT) return g_brightRenderColor[15];
     float sky[3];
     lightSkyTerm(g_world.lightningBoltTime > 0, sky);
+    // Keep legacy PS2/OCH-EX render gamma on the render path; block light uses
+    // the upstream split block ramp (torches/block emitters) with the same gamma.
     const float floorB = g_brightRenderRamp[0];
-    const float s = g_brightRenderRamp[key >> 4] - floorB, bl = g_brightRenderRamp[key & 15] - floorB;
+    const float s = g_brightRenderRamp[key >> 4] - floorB;
+    const float bl = legacyGammaChannelF(g_blockRamp[key & 15]) - floorB;
     unsigned int c = 0xFF000000u;
     for (int i = 0; i < 3; i++) {
         float v = floorB + s * sky[i] + bl;

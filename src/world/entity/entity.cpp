@@ -75,7 +75,7 @@ void* Entity::operator new(size_t n) {
         for (int i = 0; i < s_poolN; i++)
             if (!s_slotUsed[i]) { s_slotUsed[i] = true; return s_pool + (size_t)i * ENTITY_SLOT; }
     }
-    return malloc(n);
+    return ::operator new(n);
 }
 
 void Entity::operator delete(void* p) {
@@ -90,7 +90,7 @@ void Entity::operator delete(void* p) {
         s_dropsFree++;
         return;
     }
-    free(p);
+    ::operator delete(p);
 }
 
 Entity::Entity(Level* level)
@@ -439,7 +439,7 @@ void Entity::checkFallDamage(float ya, bool onGround) {
                 if (t > 0) level->handleFallOn(xt, yt, zt, this, fallDistance);
             }
 
-            if (!isInWater()) causeFallDamage(fallDistance);
+            if (!isInWaterQuiet()) causeFallDamage(fallDistance);
             fallDistance = 0;
         }
     } else {
@@ -473,7 +473,8 @@ void Entity::moveTo(float nx, float ny, float nz, float yr, float xr) {
     setPos(x, y, z);
 }
 
-float Entity::distanceTo(Entity* e) { return distanceTo(e->x, e->y, e->z); }
+static float feetY(Entity* e) { return e->isPlayer() ? e->y - e->heightOffset : e->y; }
+float Entity::distanceTo(Entity* e) { return sqrtf(distanceToSqr(e)); }
 float Entity::distanceTo(float x2, float y2, float z2) {
     float dx = x - x2, dy = y - y2, dz = z - z2;
     return sqrtf(dx * dx + dy * dy + dz * dz);
@@ -482,7 +483,10 @@ float Entity::distanceToSqr(float x2, float y2, float z2) {
     float dx = x - x2, dy = y - y2, dz = z - z2;
     return dx * dx + dy * dy + dz * dz;
 }
-float Entity::distanceToSqr(Entity* e) { return distanceToSqr(e->x, e->y, e->z); }
+float Entity::distanceToSqr(Entity* e) {
+    const float dx = x - e->x, dy = feetY(this) - feetY(e), dz = z - e->z;
+    return dx * dx + dy * dy + dz * dz;
+}
 
 void Entity::push(Entity* e) {
     if (e->rider == this || e->riding == this) return;

@@ -12,6 +12,10 @@
 #include <cmath>
 
 #include "client/gui/screens/abstract_container_screen.h"
+#include "net/client_sync.h"
+#include "net/proto47.h"
+
+extern bool g_remoteWorld;
 #include "world/item/armor_item.h"
 #include "client/player/player.h"
 #include "client/gui/hud.h"
@@ -251,6 +255,10 @@ void LceContainerScreen::writeBack() {
 LceContainerScreen* LceContainerScreen::s_open = 0;
 
 void LceContainerScreen::removed() {
+    if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
+        const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
+        if (wid != 0) och::net::RemoteClient::instance().send_close_window(wid);
+    }
     if (g_level.player && !menu.carried.isNull())
         g_level.player->drop(new ItemInstance(menu.carried));
     menu.carried.setNull();
@@ -283,6 +291,23 @@ void LceContainerScreen::pointAt(int grid, int cx, int cy) {
 void LceContainerScreen::click(int slot, int button, bool quick) {
     const bool valid = slot >= 0 && slot < menu.count;
     const int colour = valid ? menu.slots[slot].customColor : -1, id = valid ? menu.slots[slot].id : 0;
+    if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
+        och::net::proto47::SlotData clicked;
+        if (valid && menu.slots[slot].id != 0 && menu.slots[slot].count > 0) {
+            clicked.block_id = static_cast<std::int16_t>(menu.slots[slot].id);
+            clicked.count = static_cast<std::uint8_t>(menu.slots[slot].count > 255 ? 255 : menu.slots[slot].count);
+            clicked.damage = static_cast<std::uint16_t>(menu.slots[slot].data);
+        } else {
+            clicked.block_id = -1;
+            clicked.count = 0;
+            clicked.damage = 0;
+        }
+        const std::uint8_t mode = quick ? 1 : 0;
+        const std::uint8_t btn = button ? 1 : 0;
+        const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
+        const std::int16_t protoSlot = valid ? static_cast<std::int16_t>(slot) : static_cast<std::int16_t>(-999);
+        och::net::RemoteClient::instance().send_click_window(wid, protoSlot, btn, mode, clicked);
+    }
     menu.clicked(slot, button, quick);
     if (valid && menu.slots[slot].id == id && menu.slots[slot].customColor != colour) achievementsOnDyed(id);
     writeBack();
@@ -548,9 +573,20 @@ void LceContainerScreen::touchPointer() {
             uiSound(UI_SFX_PRESS);
             if (to >= 0) dragDrop(to);
             else if (outsidePanel(ptrX, ptrY)) {
-                ItemInstance d = menu.clickedOutside(0);
-                if (!d.isNull()) g_level.player->drop(new ItemInstance(d));
-                writeBack();
+                if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
+                    och::net::proto47::SlotData carried;
+                    if (!menu.carried.isNull()) {
+                        carried.block_id = static_cast<std::int16_t>(menu.carried.id);
+                        carried.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
+                        carried.damage = static_cast<std::uint16_t>(menu.carried.data);
+                    } else { carried.block_id = -1; carried.count = 0; carried.damage = 0; }
+                    const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
+                    och::net::RemoteClient::instance().send_click_window(wid, -999, 0, 0, carried);
+                } else {
+                    ItemInstance d = menu.clickedOutside(0);
+                    if (!d.isNull()) g_level.player->drop(new ItemInstance(d));
+                    writeBack();
+                }
             }
             dragBack(dragFrom);
         }
@@ -597,9 +633,22 @@ void LceContainerScreen::handleInput(MenuState& s, unsigned int pressed, unsigne
         if (preClick(button, quick)) {
 
         } else if (outsidePanel(ptrX, ptrY)) {
-            ItemInstance d = menu.clickedOutside(button);
-            if (!d.isNull()) g_level.player->drop(new ItemInstance(d));
-            writeBack();
+            if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
+                och::net::proto47::SlotData carried;
+                if (!menu.carried.isNull()) {
+                    carried.block_id = static_cast<std::int16_t>(menu.carried.id);
+                    carried.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
+                    carried.damage = static_cast<std::uint16_t>(menu.carried.data);
+                } else {
+                    carried.block_id = -1; carried.count = 0; carried.damage = 0;
+                }
+                const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
+                och::net::RemoteClient::instance().send_click_window(wid, -999, static_cast<std::uint8_t>(button), 0, carried);
+            } else {
+                ItemInstance d = menu.clickedOutside(button);
+                if (!d.isNull()) g_level.player->drop(new ItemInstance(d));
+                writeBack();
+            }
         } else if (under >= 0) {
             click(under, button, quick);
         } else {

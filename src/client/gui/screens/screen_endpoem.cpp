@@ -12,6 +12,7 @@
 #include "client/gui/screens/ctr_panel.h"
 #endif
 #include "client/gui/screens/lce/lce_theme.h"
+#include "client/gui/ui_large.h"
 #include "client/gui/screens/lce/lce_widgets.h"
 #include "client/player/player.h"
 #include "world/level/levelgen/gen_random.h"
@@ -61,7 +62,7 @@ const int VIGNETTE_FMT = TEX_FMT_5650;
 const float LINE_H = 12.0f;
 const float WRAP_W = 274.0f;
 const float SCROLL_PER_TICK = 0.5f;
-const float SPEEDUP = 5.0f;
+const float SPEEDUP = 2.0f;
 
 bool loadTex(Texture* t, const char* rel, int psm) {
     return textureLoad16(assetPath(rel), t, psm) || textureLoad16(rel, t, psm);
@@ -114,19 +115,33 @@ void closePoem() {
     playerWinGameDone();
 }
 
-void drawRuns(float x, float y, const LceTextLine& line, unsigned int* col) {
+void drawRuns(float x, float y, const LceTextLine& line, unsigned int* col, unsigned int alpha) {
     int from = 0;
     for (int i = 0; i <= line.n; i++) {
         const unsigned char c = (i < line.n) ? (unsigned char)line.p[i] : 0;
         if (i < line.n && c > M_N9) continue;
         if (i > from) {
             LceTextLine run = { line.p + from, (short)(i - from) };
-            x += lceDrawLine(x, y, run, *col, true);
+            x += lceDrawLine(x, y, run, (*col & 0x00FFFFFFu) | alpha << 24, true);
         }
         if (i < line.n) *col = kMarkCol[c];
         from = i + 1;
     }
 }
+
+#if defined(PLATFORM_TV)
+float poemScale() { return 2.0f; }
+#else
+float poemScale() { return 1.0f; }
+#endif
+struct PoemScale {
+#if defined(PLATFORM_TV)
+    PoemScale()  { g_renderer.UiScale(poemScale()); }
+    ~PoemScale() { g_renderer.UiScale(1.0f); }
+#else
+    PoemScale() {}
+#endif
+};
 
 void spare(int* x, int* y) {
 #if defined(PLATFORM_3DS)
@@ -140,13 +155,15 @@ void spare(int* x, int* y) {
 #else
     g_renderer.UiSpare(x, y);
 #if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
-    *x += renderGxMargins(); *y += renderGxMargins();
+    const int m = (int)(renderGxMargins() / poemScale());
+    *x += m; *y += m;
 #endif
 #endif
 }
 
 struct EndPoemScreen : Screen {
     void renderBackground(MenuState&) {
+        const PoemScale big;
         g_renderer.StateSetDepthTestEnable(false);
         int sx, sy;
         spare(&sx, &sy);
@@ -170,6 +187,8 @@ struct EndPoemScreen : Screen {
 
     void renderContent(MenuState& s) {
         g_renderer.StateSetDepthTestEnable(false);
+        {
+        const PoemScale big;
         const float now = nowSeconds();
         const float dt = now - s_lastTime;
         s_lastTime = now;
@@ -186,7 +205,8 @@ struct EndPoemScreen : Screen {
 
         const float H = LCE_SCREEN_H;
 
-        float top = floorf(H + sy - s_scroll);
+        const float k = poemScale();
+        float top = floorf((H + sy - s_scroll) * k) / k;
         const float lastY = top + (s_lineCount - 1) * LINE_H;
         if (lastY < H / 2 - 6) top += (H / 2 - 6) - lastY;
 
@@ -202,6 +222,13 @@ struct EndPoemScreen : Screen {
         const CtrTop onTop;
 #endif
         const float x = LCE_SCREEN_W / 2 - WRAP_W / 2;
+#if !defined(PLATFORM_3DS)
+        int m = 0;
+#if defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
+        m = renderGxMargins();
+#endif
+        const float hintsTop = H + sy - (32 + m) / k;
+#endif
         unsigned int col = kMarkCol[M_C3];
         for (int i = 0; i < s_lineCount; i++) {
             const float y = top + i * LINE_H;
@@ -213,7 +240,14 @@ struct EndPoemScreen : Screen {
                 }
                 continue;
             }
-            drawRuns(x, y, s_lines[i], &col);
+            unsigned int alpha = 255;
+#if !defined(PLATFORM_3DS)
+
+            const float up = (hintsTop - y - LINE_H) / LINE_H;
+            alpha = up >= 1 ? 255 : up <= 0 ? 0 : (unsigned int)(up * 255);
+#endif
+            drawRuns(x, y, s_lines[i], &col, alpha);
+        }
         }
 
 #if !defined(PLATFORM_3DS)

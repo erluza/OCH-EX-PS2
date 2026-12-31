@@ -185,6 +185,7 @@ void inputPcTake(InputPcExtra* out) {
     s_wheel = 0;
     out->toggleHud = edge(SDL_SCANCODE_F1);
     out->toggleDebug = edge(SDL_SCANCODE_F3);
+    out->chatPressed = edge(SDL_SCANCODE_T);
     for (int i = 0; i < SDL_NUM_SCANCODES; i++) was[i] = k[i];
 }
 

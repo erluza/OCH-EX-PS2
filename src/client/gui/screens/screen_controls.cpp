@@ -105,7 +105,7 @@ const unsigned int kPhys[CONTROL_SCHEMES][CA_COUNT] = {
 
 #if defined(PLATFORM_3DS)
 }
-extern bool g_new3ds, g_ctrStick2;
+extern bool g_new3ds;
 namespace {
 
 bool zHotbar(int scheme) { return kPhys[scheme][CA_PREV] == BTN_LEFT; }
@@ -509,7 +509,7 @@ int collectLeads(int scheme, const ArtAnchors& a, Lead* out, int max) {
         unsigned int phys = kPhys[scheme][act];
         if (!phys) continue;
 #if defined(PLATFORM_3DS)
-        if (g_ctrStick2 && zHotbar(scheme)) phys = act == CA_PREV ? BTN_L1 : act == CA_NEXT ? BTN_R1 : phys;
+        if (g_new3ds && zHotbar(scheme)) phys = act == CA_PREV ? BTN_L1 : act == CA_NEXT ? BTN_R1 : phys;
 #endif
         const Anchor* hit = 0;
         for (int i = 0; i < a.anCount; i++)

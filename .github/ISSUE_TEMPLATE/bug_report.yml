@@ -24,11 +24,13 @@ body:
         - PPSSPP
         - PlayStation 2
         - PCSX2
-        - Wii (work in progress)
+        - Wii
+        - Nintendo 3DS
+        - Xbox, the first one
         - GameCube (work in progress)
-        - Nintendo 3DS (work in progress)
         - Dolphin
         - Azahar
+        - xemu
         - Android
         - PC (Linux)
     validations:
@@ -39,7 +41,7 @@ body:
     attributes:
       label: Version
       description: The last line of the README.txt that came with the game
-      placeholder: v2.0.0
+      placeholder: v2.1.4
     validations:
       required: true
 

@@ -287,6 +287,13 @@ static void oskTextOut(MenuState& s, const unsigned short* typed) {
         case OSK_TARGET_RENAME:
         case OSK_TARGET_WORLD_NAME: fontBytesFromUtf16(typed, s.newWorldName, sizeof s.newWorldName); break;
         case OSK_TARGET_WORLD_SEED: fontBytesFromUtf16(typed, s.newWorldSeed, sizeof s.newWorldSeed); break;
+        case OSK_TARGET_SERVER:
+            fontBytesFromUtf16(typed, s.oskServerText, sizeof s.oskServerText);
+            break;
+        case OSK_TARGET_CHAT:
+            fontBytesFromUtf16(typed, text, sizeof text);
+            gameChatSubmit(text);
+            break;
     }
 }
 
@@ -349,13 +356,19 @@ bool menuOskUpdate(MenuState& s) {
 #endif
     else if (!panoramaRender()) drawDirtBackground(s);
     g_renderer.DialogEnd();
+#if !defined(PLATFORM_3DS)
     keyboardStep(status);
+#endif
 #if !defined(PLATFORM_PSP) && !defined(PLATFORM_PC) && !defined(PLATFORM_3DS)
     extern ButtonHint keyboardCancelHint();
     const ButtonHint keys[] = { menuFaceHint(true, "Type"), keyboardCancelHint() };
     buttonHintsDraw(s, keys, 2);
 #endif
     g_renderer.DialogPresent();
+#if defined(PLATFORM_3DS)
+
+    keyboardStep(status);
+#endif
     return true;
 }
 

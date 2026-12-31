@@ -76,6 +76,9 @@ public:
 
     virtual bool removeWhenFarAway() { return true; }
 
+    static void tickExtraWandering(Level* level);
+    int extraWanderQuadrant() const;
+
     virtual void finalizeMobSpawn() {}
 
     virtual bool isWaterMob() { return false; }
@@ -119,7 +122,7 @@ public:
     MoveControl*    getMoveControl() { return moveControl; }
     JumpControl*    getJumpControl() { return jumpControl; }
     BodyControl*    getBodyControl() { return bodyControl; }
-    PathNavigation* getNavigation()  { return navigation; }
+    PathNavigation* getNavigation();
     Sensing*        getSensing()     { return sensing; }
 
     GoalSelector goalSelector;

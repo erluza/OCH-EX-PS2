@@ -10,6 +10,8 @@ data-wii/
 data-gc/
 saves/
 options.txt
+external_servers.txt
+tex_fail.txt
 data/skinpacks/*
 !data/skinpacks/README.txt
 data/texturepacks/*
@@ -109,3 +111,17 @@ data/images/particles.png
 data/images/skins/char.png
 data/images/skins/skin.png
 data/images/terrain.png
+specs/
+
+# Local agent/AI tooling and generated artifacts (never committed)
+.agents/
+AGENTS.md
+CLAUDE.md
+.cursor/
+.cursorrules
+.opencode/
+opencode.json
+.github/muse-instructions.md
+skills-lock.json
+patches/
+/assets.pak

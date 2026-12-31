@@ -4,6 +4,7 @@
 #include "world/level/dimension.h"
 
 #include <stdlib.h>
+#include <new>
 #include <string.h>
 
 #define LIGHT_PLANES (2 * (w->cols >> 8) * WORLD_H)
@@ -17,7 +18,7 @@ bool lightAlloc(World* w) {
     w->lightFreeHead     = LP_ALL0;
     w->lightOomDrops     = 0;
 
-    w->lightIdx = (unsigned short*)malloc((size_t)LIGHT_PLANES * sizeof(unsigned short));
+    w->lightIdx = new (std::nothrow) unsigned short[LIGHT_PLANES];
     if (!w->lightIdx) return false;
 
     for (int i = 0; i < LIGHT_PLANES; i++) w->lightIdx[i] = LP_ALL0;
@@ -26,12 +27,12 @@ bool lightAlloc(World* w) {
 
 void lightFree(World* w) {
     for (int i = 0; i < w->lightBlocksUsed; i++)
-        if (w->lightPool[i]) { free(w->lightPool[i]); w->lightPool[i] = 0; }
+        if (w->lightPool[i]) { delete[] w->lightPool[i]; w->lightPool[i] = 0; }
     w->lightBlocksUsed   = 0;
     w->lightPagesUsed    = 0;
     w->lightPagesAlloced = 0;
     w->lightFreeHead     = LP_ALL0;
-    if (w->lightIdx) { free(w->lightIdx); w->lightIdx = 0; }
+    if (w->lightIdx) { delete[] w->lightIdx; w->lightIdx = 0; }
 }
 
 void lightClearAll(World* w) {
@@ -39,6 +40,14 @@ void lightClearAll(World* w) {
     w->lightPagesUsed    = 0;
     w->lightPagesAlloced = 0;
     w->lightFreeHead     = LP_ALL0;
+}
+
+void lightReserve(World* w, void* (*ask)(size_t)) {
+    if (!w->lightIdx || w->lightBlocksUsed >= LP_MAX_BLKS) return;
+    if (w->lightBlocksUsed * LP_BLK_PAGES - w->lightPagesUsed >= LP_BLK_PAGES * 3 / 4) return;
+    unsigned char* nb = new (std::nothrow) unsigned char[LP_BLK_PAGES * LP_PAGE];
+    if (!nb && ask) nb = (unsigned char*)ask(LP_BLK_PAGES * LP_PAGE);
+    if (nb) w->lightPool[w->lightBlocksUsed++] = nb;
 }
 
 unsigned int lightPagePromote(World* w, int idxSlot, unsigned char prefill) {
@@ -53,7 +62,7 @@ unsigned int lightPagePromote(World* w, int idxSlot, unsigned char prefill) {
         int blk = w->lightPagesAlloced >> 8;
         if (blk >= LP_MAX_BLKS) { w->lightOomDrops++; return LP_ALL0; }
         if (blk >= w->lightBlocksUsed) {
-            unsigned char* nb = (unsigned char*)malloc(LP_BLK_PAGES * LP_PAGE);
+            unsigned char* nb = new (std::nothrow) unsigned char[LP_BLK_PAGES * LP_PAGE];
             if (!nb) { w->lightOomDrops++; return LP_ALL0; }
             w->lightPool[blk] = nb;
             w->lightBlocksUsed = blk + 1;

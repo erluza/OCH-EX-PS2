@@ -280,7 +280,7 @@ int cardMount() {
             if (r < 0) continue;
             s_gone = false;
             r = CARD_Mount(slot, s_work, onRemoved);
-            if (r < 0) { printf("card: slot %c mount %d\n", 'A' + slot, (int)r); worst = GC_CARD_ERROR; continue; }
+            if (r < 0) { printf("card: slot %c mount %d\n", 'A' + slot, (int)r); worst = GC_CARD_ERROR; CARD_Unmount(slot); continue; }
             int got = GC_CARD_NONE;
             if (CARD_Open(slot, FILE_NAME, &s_file) >= 0) got = open(slot);
             if (got == GC_CARD_NONE && pass) got = create(slot);

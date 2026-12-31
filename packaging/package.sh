@@ -30,17 +30,17 @@ for p; do
          game=$top/apps/mcwii; mkdir -p "$game"
          cp build/wii/mcwii.dol "$game/boot.dol"
          cp packaging/wii/icon.png "$game/"
-         sed "s/@VERSION@/$VERSION/" packaging/wii/meta.xml > "$game/meta.xml"; out=Wii-WIP ;;
+         sed "s/@VERSION@/$VERSION/" packaging/wii/meta.xml > "$game/meta.xml"; out=Wii ;;
     gc)  need build/gc/mcgc.dol "run make -f Makefile.gc"
          game=$top; mkdir -p "$game/disc"
          cp build/gc/mcgc.dol "$game/disc/"; cp tools/mkdisc_gc.py "$game/"
          python3 tools/mkdisc_gc.py --apploader "$game/disc/apploader.bin"; out=GameCube-WIP ;;
     xbox) need build/xbox/disc/default.xbe "run make -f Makefile.xbox xbe"
          game=$top/MCOLDGEN; mkdir -p "$game"
-         cp build/xbox/disc/default.xbe "$game/"; out=Xbox-WIP ;;
+         cp build/xbox/disc/default.xbe "$game/"; out=Xbox ;;
     3ds) need build/3ds/mcoldgen.3dsx "run make -f Makefile.3ds"
          game=$top/3ds/mcoldgen; mkdir -p "$game"
-         cp build/3ds/mcoldgen.3dsx "$game/"; out=3DS-WIP ;;
+         cp build/3ds/mcoldgen.3dsx "$game/"; out=3DS ;;
     pc)  need build/pc/mcpsp "run make -f Makefile.pc"
          game=$top/$NAME-PC; mkdir -p "$game"
          cp build/pc/mcpsp "$game/minecraft"; strip "$game/minecraft"
@@ -51,6 +51,10 @@ for p; do
     if [ -n "$game" ]; then
         cp -r data "$game/data"
         rm -rf "$game/data/sound/extra"
+        # Optional single-file asset container (tools/make_assets_pak.py):
+        # when assets.pak sits at the repo root it ships next to data/ and
+        # the runtime reads PNG/texture assets from it first.
+        [ -e assets.pak ] && cp assets.pak "$game/assets.pak"
         cp tools/get_minecraft_files.pyw "$top/"
     fi
     if [ "$p" = 3ds ]; then

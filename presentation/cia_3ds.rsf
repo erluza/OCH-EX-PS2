@@ -125,7 +125,6 @@ AccessControlInfo:
    - gsp::Lcd
    - hid:USER
    - ir:rst
-   - ir:USER                 # the Circle Pad Pro
    - ptm:u
    - ptm:sysm
 

@@ -45,6 +45,7 @@ extern "C" void* linearMemAlign(size_t bytes, size_t align);
 #include "client/gui/screens/lce/lce_screen.h"
 #include "client/gui/screens/lce/lce_theme.h"
 #include "client/gui/screens/menu.h"
+#include "client/gui/hud.h"
 #include "client/gui/screens/control_scheme.h"
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/panorama.h"
@@ -60,6 +61,9 @@ extern "C" void* linearMemAlign(size_t bytes, size_t align);
 #include "world/entity/item_entity.h"
 #include "world/entity/entity_types.h"
 #include "client/renderer/item_hand.h"
+#include "net/client_sync.h"
+#include "net/proto47.h"
+#include "world/item/item_instance.h"
 
 unsigned long long g_timeBootUs = 0;
 float    g_gameSeconds = 0.0f;
@@ -475,6 +479,206 @@ static void drawCardBusy() {
 bool minecraftFilesMissing();
 Screen& missingFilesScreen(MenuState& s);
 
+static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
+                                 const och::net::proto47::SlotData& data,
+                                 int containerSlots = 0) {
+    if (!p) return;
+    if (windowId != 0) {
+        // Map player-inventory tail of container windows into window-0 indices.
+        if (containerSlots <= 0) return;
+        if (slotId < containerSlots) return; // container-specific slot (not mapped)
+        slotId = 9 + (slotId - containerSlots); // container tail -> window0 9..44
+        windowId = 0;
+    }
+    // 1.8 window 0: 36-44 hotbar, 9-35 main, 5-8 armor, 0-4 crafting.
+    int engineSlot = -1;
+    if (slotId >= 36 && slotId <= 44) engineSlot = 9 + (slotId - 36);       // hotbar
+    else if (slotId >= 9 && slotId <= 35) engineSlot = 18 + (slotId - 9);   // main
+    else return; // armor/crafting not mapped in this container
+
+    if (data.block_id < 0 || data.count == 0) {
+        p->inventory->clearSlot(engineSlot);
+        return;
+    }
+    ItemInstance it(static_cast<short>(data.block_id), static_cast<short>(data.count),
+                    static_cast<short>(data.damage));
+    p->inventory->setItem(engineSlot, &it);
+}
+
+static void netApplyRemoteWindowItems(LocalPlayer* p,
+                                      const och::net::proto47::WindowItemsPacket& pkt,
+                                      int containerSlots = 0) {
+    if (!p) return;
+    if (pkt.window_id != 0 && containerSlots <= 0) return;
+    // Full player-inventory refresh only for window 0.
+    if (pkt.window_id == 0) {
+        for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
+    }
+    for (std::size_t i = 0; i < pkt.slots.size(); ++i)
+        netApplyRemoteSlot(p, pkt.window_id, static_cast<int>(i), pkt.slots[i], containerSlots);
+}
+
+// Multiplayer client-sync hook. No-op unless OCH_NET_CONNECT is set. Pumps the
+// Protocol-47 session and applies server chunks to g_world, then drives the
+// real LocalPlayer: server S08 teleports snap the player once (initial spawn
+// and anti-rubber-band corrections) and normal movement/look is reported with
+// C06 at ~20 Hz. Between teleports the player is fully simulated by the
+// engine (input, gravity, collision against the remote terrain).
+static void netRemoteFrame() {
+    static int s_lastRemoteHeldSlot = -1;
+    och::net::RemoteClient& rc = och::net::RemoteClient::instance();
+    if (!rc.configured()) { s_lastRemoteHeldSlot = -1; return; }
+
+    rc.frame(g_worldBuilt ? &g_world : nullptr);
+
+    // Server chat -> HUD. Drain even before the world/player exists so login
+    // messages are not lost silently.
+    {
+        std::string chat;
+        while (rc.pop_chat(&chat)) hudChatMessage(chat.c_str());
+    }
+
+    if (!g_worldBuilt || !g_level.player) return;
+
+    LocalPlayer* p = g_level.player;
+
+    // Authoritative server vitals. Without this the local client never sees
+    // remote death, so the respawn screen never opens on server-side kills.
+    och::net::proto47::UpdateHealthPacket hp;
+    if (rc.take_health(&hp)) {
+        const int h = (hp.health <= 0.0F) ? 0
+                    : static_cast<int>(std::ceil(hp.health));
+        p->health = h;
+        if (p->foodData.getFoodLevel() != hp.food) p->foodData.setFoodLevel(hp.food);
+        p->foodData.setSaturation(hp.saturation);
+        if (h <= 0 && !g_deadScreen && !g_remoteAwaitingSpawn) deadScreenOpen();
+        if (h > 0 && g_deadScreen) g_deadScreen = false;
+    }
+    if (rc.take_respawn()) {
+        // Server accepted respawn; the follow-up S08 supplies the position.
+        g_deadScreen = false;
+        g_remoteAwaitingSpawn = true;
+        p->deathTime = 0;
+        p->hurtTime = 0;
+        p->hurtDir = 0;
+        // Avoid ghost items until server window-items sync arrives.
+        if (p->inventory) for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
+    }
+
+    och::net::proto47::TimeUpdatePacket tpk;
+    if (rc.take_time(&tpk)) {
+        g_world.dayTime = static_cast<long>(tpk.time_of_day);
+    }
+
+    och::net::proto47::SetExperiencePacket xpk;
+    if (rc.take_experience(&xpk)) {
+        p->experienceProgress = xpk.bar;
+        p->experienceLevel = xpk.level;
+        p->totalExperience = xpk.total;
+    }
+
+    och::net::proto47::PlayerAbilitiesPacket apk;
+    if (rc.take_abilities(&apk)) {
+        p->flying = apk.flying();
+        if (p->inventory) p->inventory->setCreative(apk.creative_mode());
+        // Engine has no separate mayFly field; flying flag is enough for now.
+    }
+
+    och::net::proto47::ChangeGameStatePacket gsp;
+    if (rc.take_game_state(&gsp)) {
+        if (gsp.reason == 3 && p->inventory) p->inventory->setCreative(static_cast<int>(gsp.value) == 1);
+        if (gsp.reason == 1) g_world.raining = true;
+        if (gsp.reason == 2) g_world.raining = false;
+    }
+
+    och::net::proto47::WindowItemsPacket wpk;
+    if (rc.take_window_items(&wpk)) netApplyRemoteWindowItems(p, wpk, rc.active_window_slots());
+
+    och::net::proto47::SetSlotPacket spk;
+    while (rc.pop_set_slot(&spk)) netApplyRemoteSlot(p, spk.window_id, spk.slot, spk.data, rc.active_window_slots());
+
+    std::uint8_t heldSlot = 0;
+    if (rc.take_held_item_change(&heldSlot) && p->inventory && heldSlot < 9) {
+        p->inventory->selected = static_cast<int>(heldSlot);
+        s_lastRemoteHeldSlot = static_cast<int>(heldSlot);
+    }
+
+    // Report selected hotbar slot (C09) when it changes.
+    if (!rc.stats().joined) {
+        s_lastRemoteHeldSlot = -1;
+    } else if (p->inventory) {
+        const int sel = p->inventory->selected;
+        if (sel < 0) { /* keep */ }
+        else if (sel != s_lastRemoteHeldSlot) {
+            s_lastRemoteHeldSlot = sel;
+            rc.send_held_item_change(static_cast<std::int16_t>(sel));
+        }
+    }
+
+    // Report sprint state (C0B) when it changes.
+    static int s_lastRemoteSprinting = -1;
+    if (!rc.stats().joined) {
+        s_lastRemoteSprinting = -1;
+    } else {
+        const int sprinting = p->isSprinting() ? 1 : 0;
+        if (sprinting != s_lastRemoteSprinting) {
+            s_lastRemoteSprinting = sprinting;
+            rc.send_entity_action(sprinting ? 3 : 4, 0);
+        }
+    }
+
+    // Current pose in the controller's space: feet Y and ENGINE rotations
+    // (xRot positive looks up; the controller flips pitch for the protocol).
+    och::net::MotionPose pose;
+    pose.x = p->x;
+    pose.y = static_cast<double>(p->y) - p->heightOffset;
+    pose.z = p->z;
+    pose.yaw = p->yRot;
+    pose.pitch = p->xRot;
+
+    // Apply at most one coalesced server teleport per frame. consume_teleport
+    // already sent the C06 confirmation for the resolved position.
+    och::net::MotionPose snap;
+    bool gotTeleport = false;
+    if (rc.consume_teleport(pose, p->onGround, &snap)) {
+        gotTeleport = true;
+        // MotionPose Y is feet; Entity::y is eye height (feet + heightOffset).
+        p->x = static_cast<float>(snap.x);
+        p->y = static_cast<float>(snap.y + p->heightOffset);
+        p->z = static_cast<float>(snap.z);
+        // Snap prev/current together so render interpolation does not sweep
+        // from the pre-teleport pose, and kill residual velocity/fall state.
+        p->xo = p->xOld = p->x;
+        p->yo = p->yOld = p->y;
+        p->zo = p->zOld = p->z;
+        p->yRot = p->yRotO = snap.yaw;
+        p->xRot = p->xRotO = snap.pitch;
+        p->xd = p->yd = p->zd = 0.0f;
+        p->fallDistance = 0.0f;
+        p->onGround = true;
+        p->ySlideOffset = 0.0f;
+        p->setPos(p->x, p->y, p->z);
+
+        pose.x = p->x;
+        pose.y = snap.y;
+        pose.z = p->z;
+        pose.yaw = p->yRot;
+        pose.pitch = p->xRot;
+    }
+
+    // The bootstrap freezes ticks until this first authoritative spawn. Do
+    // not send local movement before the server position has been applied.
+    if (g_remoteAwaitingSpawn) {
+        if (gotTeleport) g_remoteAwaitingSpawn = false;
+        return;
+    }
+
+    // Report the real post-physics pose; the controller throttles to ~20 Hz
+    // and converts pitch sign. The immediate teleport confirm above makes the
+    // first throttled report a no-op, so no duplicate C06 is sent.
+    rc.report_movement(pose, p->onGround, false);
+}
+
 int main(int argc, char* argv[]) {
     Item::initItems();
     Tile::staticCtor();
@@ -703,6 +907,11 @@ int main(int argc, char* argv[]) {
     texturePackSelfTest();
 
     worldListScan(&s.worlds);
+
+    // Optional headless/dev multiplayer target (OCH_NET_CONNECT=host:port).
+    // Inert unless set; the session starts once a world is entered.
+    och::net::RemoteClient::instance().configure_from_env();
+
     s.screen = SCREEN_LCE;
     s.worldSelected = 0;
 
@@ -822,6 +1031,33 @@ int main(int argc, char* argv[]) {
 
         if (menuOskUpdate(s)) continue;
 
+        // Direct Multiplayer join: the server screen only arms the target and
+        // posts this request. Switch to the game screen; render.cpp performs
+        // the save-free in-memory World/player bootstrap.
+        if (och::net::remote_client_take_enter_request()) {
+            g_remoteWorld = true;
+            g_remoteAwaitingSpawn = false;
+            s.screen = SCREEN_GAME;
+            s.statusMsg[0] = '\0';
+        }
+
+        // Cancel the connecting/loading screen without creating a world. Once
+        // the bootstrap created a player/world, use the normal full teardown;
+        // before that just return to the main menu without touching World.
+        if (g_remoteWorld && s.screen == SCREEN_GAME && gameProgressScreenUp() &&
+            (pressed & BTN_CIRCLE)) {
+            if (g_worldBuilt || g_level.player) {
+                quitToMenuNoSave(s);
+            } else {
+                och::net::remote_client_cancel_enter();
+                g_remoteWorld = false;
+                g_remoteAwaitingSpawn = false;
+                s.screen = SCREEN_LCE;
+                lceOpen(s, LCE_MAIN, false);
+            }
+            continue;
+        }
+
         const unsigned int NAV = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT
                                | BTN_LTRIGGER | BTN_RTRIGGER;
         bool navOnly = pressed && (pressed & ~NAV) == 0;
@@ -841,6 +1077,10 @@ int main(int argc, char* argv[]) {
                        : (pressed | (repeat & (BTN_LEFT | BTN_RIGHT))), pad);
             profEnd(PROF_XUPDATE);
         }
+
+        // Multiplayer client-sync: pump network/apply chunks/pin camera once
+        // per rendered frame, including while an in-game overlay is open.
+        if (s.screen == SCREEN_GAME) netRemoteFrame();
 
         if (pressed && (screenBefore != SCREEN_GAME || g_optionsOpen) &&
             (!navOnly || menuSelectionSig(s) != sigBefore)) {
@@ -873,14 +1113,27 @@ int main(int argc, char* argv[]) {
 
         if (s.screen == SCREEN_GAME) {
             profBegin(PROF_XRENDER);
+            const bool saving = g_saveRequested;
             gameRender(s);
             profEnd(PROF_XRENDER);
 
             g_renderer.SetupOrtho2D();
             g_renderer.StateSetDepthTestEnable(false);
 
+            if (g_remoteWorld && g_remoteAwaitingSpawn) {
+                const char* title = "Connecting to server...";
+                const char* sub = "Waiting for spawn    Circle: Cancel";
+                const float tw = (float)fontTextWidth(&s.font, title);
+                const float sw = (float)fontTextWidth(&s.font, sub);
+                drawRect(70.0f, 108.0f, 340.0f, 54.0f, 0xC0101010u);
+                fontDrawTextShadow(&s.font, (480.0f - tw) * 0.5f, 121.0f,
+                                    title, 0xFFFFFFFFu, 1.0f);
+                fontDrawTextShadow(&s.font, (480.0f - sw) * 0.5f, 140.0f,
+                                    sub, 0xFFD0D0D0u, 1.0f);
+            }
+
             { extern bool g_photoPending;
-              if (gameProgressScreenUp() && !g_photoPending) { g_renderer.EndFrame(); continue; } }
+              if ((gameProgressScreenUp() || saving) && !g_photoPending) { g_renderer.EndFrame(); continue; } }
             if (gameSettleOverlay(s)) { g_renderer.EndFrame(); continue; }
 #if defined(PLATFORM_PC)
             if (showcaseFrame()) continue;

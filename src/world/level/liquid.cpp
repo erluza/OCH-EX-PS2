@@ -490,7 +490,10 @@ void worldScheduleChunkTicks(World* w, int cx, int cz) {
     }
 }
 
+static void tickPendingTicks(World* w);
+
 void worldTick(World* w) {
+    worldRunTileEvents(w);
     w->time++;
 
     if (gameRule(RULE_DAYLIGHT_CYCLE)) w->dayTime++;
@@ -501,6 +504,11 @@ void worldTick(World* w) {
     tileRandomTick(w);
     profEnd(PROF_TRAND);
 
+    tickPendingTicks(w);
+    worldRunTileEvents(w);
+}
+
+static void tickPendingTicks(World* w) {
     profAdd(PROFC_PENDLIST, (int)w->tickNextTickList.size());
     if (w->tickNextTickList.empty()) return;
 

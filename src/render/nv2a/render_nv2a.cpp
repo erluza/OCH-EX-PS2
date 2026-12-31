@@ -894,6 +894,19 @@ int renderGxMargins() { return s_margin; }
 void renderGxSetWidescreen(bool wide) { s_aspectK = (480.0f / 272.0f) / (wide ? 16.0f / 9.0f : 4.0f / 3.0f); }
 bool renderGxTvIsWide() { return (XVideoGetEncoderSettings() & VIDEO_WIDESCREEN) != 0; }
 
+static float s_gammaExp = 1;
+static bool s_rampUp = false;
+static void gammaRamp() {
+    static float s_rampExp = 1;
+    const float e = s_gammaExp;
+    if (!s_rampUp || e == s_rampExp) return;
+    s_rampExp = e;
+    PB_GAMMA_RAMP r;
+    for (int i = 0; i < 256; i++) r.red[i] = r.green[i] = r.blue[i] = (uint8_t)(powf(i / 255.0f, e) * 255 + 0.5f);
+    pb_set_gamma_ramp(&r);
+}
+void renderGxSetGamma(float slider) { s_gammaExp = 1.0f / (slider * 1.5f + 0.5f); gammaRamp(); }
+
 void Renderer::Initialise() {
 
     if (!XVideoSetMode(FBW, FBH, 32, REFRESH_DEFAULT) && !XVideoSetMode(FBW, FBH, 32, 60) && !XVideoSetMode(FBW, FBH, 32, 50))
@@ -903,6 +916,8 @@ void Renderer::Initialise() {
     pb_size(PUSH_BYTES);
     const int err = pb_init();
     if (err) { printf("render: pbkit says %d\n", err); return; }
+    s_rampUp = true;
+    gammaRamp();
     pb_show_front_screen();
     s_ring = (unsigned char*)gpuAlloc(RING_BYTES);
     s_touchLock = sysSemaCreate("tex", 1, 1);
@@ -942,9 +957,15 @@ bool Renderer::StartFrame(unsigned int clearAbgr) {
     Clear(CLEAR_COLOUR | CLEAR_DEPTH);
     return true;
 }
+
+static bool backBufferShown() {
+    return ((*(volatile unsigned int*)(VIDEO_BASE + 0x00600800) ^ (unsigned int)pb_back_buffer()) & 0x03FFFFFF) == 0;
+}
 void Renderer::EndFrame() {
 #if defined(XBOX_LOG_FRAMES)
     const unsigned long long tDone0 = sysTimeUs64();
+    static unsigned int torn = 0;
+    if (backBufferShown()) torn++;
 #endif
     waitIdle();
 #if defined(XBOX_LOG_FRAMES)
@@ -958,6 +979,8 @@ void Renderer::EndFrame() {
     static unsigned int lastVbl = 0;
     while (g_fpsCap30 && pb_get_vbl_counter() - lastVbl < 2) pb_wait_for_vbl();
     while (pb_finished()) pb_wait_for_vbl();
+
+    while (backBufferShown()) pb_wait_for_vbl();
     lastVbl = pb_get_vbl_counter();
     s_p = s_kicked = pb_begin();
     profEnd(PROF_VBLANK);
@@ -968,8 +991,8 @@ void Renderer::EndFrame() {
     static unsigned int worst = 0, slow = 0;
     { const unsigned int us = (unsigned int)(tDone1 - s_logStart); if (us > worst) worst = us; if (us > 16700) slow++; }
     if (s_frameId % 60 == 0) {
-        printf("render: worst %u us, over 16.7 ms %u, frame %u, vbl %u, cpu %u us, gpu wait %u us, draws %u, verts %u, texels %u K, textures %u, full states %u, chunk faces %u, "
-               "arena %u K, ring %u K, push %u K, free %u K\n", worst, slow, s_frameId, (unsigned)pb_get_vbl_counter(), (unsigned)(s_logCpu / 60), (unsigned)(s_logGpu / 60),
+        printf("render: shown unfinished %u, worst %u us, over 16.7 ms %u, frame %u, vbl %u, cpu %u us, gpu wait %u us, draws %u, verts %u, texels %u K, textures %u, full states %u, chunk faces %u, "
+               "arena %u K, ring %u K, push %u K, free %u K\n", torn, worst, slow, s_frameId, (unsigned)pb_get_vbl_counter(), (unsigned)(s_logCpu / 60), (unsigned)(s_logGpu / 60),
                s_logDraws / 60, s_logVerts / 60, s_logTexels / 1024, (unsigned)s_texCache.size(), s_logSets / 60, s_logFaces / 60,
                s_arenaUsed / 1024, s_ringUsed / 1024, (unsigned)((char*)s_p - (char*)s_head) / 1024, sysFreeMem() / 1024);
         worst = slow = 0; s_logCpu = s_logGpu = 0; s_logDraws = s_logVerts = s_logTexels = s_logSets = s_logFaces = 0;

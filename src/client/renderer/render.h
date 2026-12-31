@@ -19,6 +19,7 @@ extern float g_nearZPlane;
 void gameRender(MenuState& s);
 
 bool gameProgressScreenUp();
+void gameLoadStateReset();
 bool gameSettling();
 bool gameSettleOverlay(MenuState& s);
 

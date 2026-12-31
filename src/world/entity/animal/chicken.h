@@ -21,6 +21,8 @@ public:
     bool isChickenJockey() const { return chickenJockey; }
     virtual bool removeWhenFarAway();
     virtual void positionRider(bool dying);
+
+    virtual float getWalkingSpeedModifier() { return Animal::getWalkingSpeedModifier() * (rider ? 1.5f : 1.0f); }
     virtual void addAdditonalSaveData(CompoundTag* tag);
     virtual void readAdditionalSaveData(CompoundTag* tag);
 

@@ -79,7 +79,8 @@ void DeadScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int ) 
     if (pressed & BTN_CROSS) {
         uiSound(UI_SFX_PRESS);
         if (s_deadSel == 0) {
-            playerRespawn();
+            if (g_remoteWorld) playerRequestRemoteRespawn();
+            else playerRespawn();
             g_deadScreen = false;
         } else {
             s_exitBox = true;

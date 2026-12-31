@@ -7,6 +7,7 @@
 #include "world/entity/mob.h"
 #include "world/level/world.h"
 #include "world/level/chunk/chunk.h"
+#include "world/level/storage/chunk_entities.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
 #include "world/inventory/inventory.h"
@@ -69,6 +70,12 @@ Mob::Mob(Level* level)
     bodyControl = new BodyControl(this);
     navigation  = new PathNavigation(this, level, 16.0f);
     sensing     = new Sensing(this);
+
+    // Spread the periodic goal-selection scans across mobs instead of having
+    // every same-age mob scan on the same frame. The two selectors get
+    // neighbouring phases so target and action scans do not stack either.
+    goalSelector.setSelectionPhase(entityId);
+    goalSelector2.setSelectionPhase(entityId + 1);
 }
 
 Mob::~Mob() {
@@ -218,6 +225,10 @@ Mob* Mob::getLastHurtMob() {
     Entity* e = level->getEntity(lastHurtMobId);
     if (!e || !e->isAlive() || !e->isMob()) { lastHurtMobId = 0; return 0; }
     return (Mob*)e;
+}
+
+PathNavigation* Mob::getNavigation() {
+    return riding && riding->getEntityTypeId() == EntityTypes::IdChicken ? ((Mob*)riding)->navigation : navigation;
 }
 
 void Mob::newServerAiStep() {
@@ -550,8 +561,44 @@ void Mob::checkDespawn() {
     if (noActionTime > 30 * 20 && sharedRandom.nextInt(800) == 0 &&
         removeIfFar && sd > 32.0f * 32.0f)
         remove();
-    else
+    else if (sd < 32.0f * 32.0f || getCreatureBaseType() == EntityTypes::BaseEnemy)
         noActionTime = 0;
+}
+
+static const int EXTRA_WANDER_MAX = 3, EXTRA_WANDER_TICKS = 20 * 30;
+static int s_extraIds[EXTRA_WANDER_MAX], s_extraDir[EXTRA_WANDER_MAX], s_extraCount = 0, s_extraTicks = 0;
+
+void Mob::tickExtraWandering(Level* level) {
+    if (++s_extraTicks % EXTRA_WANDER_TICKS) return;
+    censusForget(EXTRA_WANDER_MAX);
+    int last = s_extraCount ? s_extraIds[s_extraCount - 1] : -1;
+    s_extraCount = 0;
+
+    for (int wrap = 0; s_extraCount < EXTRA_WANDER_MAX && wrap < 2; ) {
+        int next = 0x7FFFFFFF, dir = 0;
+        for (size_t i = 0; i < level->entities.size(); i++) {
+            Entity* e = level->entities[i];
+            if (e->removed || e->entityId <= last || e->entityId >= next || !e->isDespawnProtected()
+                || !level->canTickAt(e->x, e->z)) continue;
+            bool taken = false;
+            for (int k = 0; k < s_extraCount; k++) taken |= s_extraIds[k] == e->entityId;
+            if (taken) continue;
+            next = e->entityId;
+
+            dir = (next + s_extraTicks / EXTRA_WANDER_TICKS) & 3;
+            const float dx = level->player ? e->x - level->player->x : 0, dz = level->player ? e->z - level->player->z : 0;
+            if (dx * dx + dz * dz > 64.0f * 64.0f) dir = (dx > 0) | (dz > 0) << 1;
+        }
+        if (next == 0x7FFFFFFF) { wrap++; last = -1; continue; }
+        s_extraDir[s_extraCount] = dir;
+        s_extraIds[s_extraCount++] = last = next;
+    }
+}
+
+int Mob::extraWanderQuadrant() const {
+    for (int k = 0; k < s_extraCount; k++)
+        if (s_extraIds[k] == entityId) return s_extraDir[k];
+    return -1;
 }
 
 void Mob::lookAt(Entity* e, float yMax, float xMax) {
@@ -606,17 +653,24 @@ void Mob::applySwimUrge() {
 }
 
 void Mob::aiStep() {
+    extern bool g_remoteWorld;
+    if (g_remoteWorld && level && this != level->player) {
+        // Remote server is authoritative for non-local entities.
+        jumping = false; xxa = 0; yya = 0; yRotA = 0;
+        return;
+    }
     if (noJumpDelay > 0) noJumpDelay--;
 
     bool farAway = false;
     if (level->player) {
         float ddx = x - level->player->x, ddy = y - level->player->y, ddz = z - level->player->z;
-        farAway = (ddx * ddx + ddy * ddy + ddz * ddz) > (mobAiRange() * mobAiRange());
+        farAway = (ddx * ddx + ddy * ddy + ddz * ddz) > (mobAiRange() * mobAiRange())
+                  && extraWanderQuadrant() < 0;
     }
 
     if (isImmobile() || farAway) {
 
-        if (farAway) { checkDespawn(); if (removed) return; }
+        if (farAway) { noActionTime++; checkDespawn(); if (removed) return; }
         jumping = false; xxa = 0; yya = 0; yRotA = 0;
 
         if (farAway) applySwimUrge();

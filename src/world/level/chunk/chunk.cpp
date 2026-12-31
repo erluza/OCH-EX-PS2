@@ -11,6 +11,7 @@ unsigned int g_brightRenderColor[16];
 
 float g_brightRamp[16];
 float g_brightRenderRamp[16];
+float g_blockRamp[16];
 
 float g_gameRamp[16];
 
@@ -103,9 +104,12 @@ void chunkInitBrightRamp(void) {
         if (b < 0.0f) b = 0.0f;
         g_gameRamp[i] = b;
 
+        const float block = dimIsNether() || dimIsEnd() ? b : lightBlockTerm(i, 0.03f);
+        g_blockRamp[i] = brightGammaApply(block, g_brightGamma);
         b = brightGammaApply(b, g_brightGamma);
 
         if (g_nightVision > 0.0f && b > 0.0f) b = b * (1.0f - g_nightVision) + (b * (1.0f / b)) * g_nightVision;
+        g_blockRamp[i] += (1.0f - g_blockRamp[i]) * g_nightVision;
         unsigned int c = (unsigned int)(b * 255.0f + 0.5f);
         g_brightColor[i] = 0xFF000000u | (c << 16) | (c << 8) | c;
         g_brightRamp[i] = b;
@@ -116,7 +120,7 @@ void chunkInitBrightRamp(void) {
     }
 
     for (int k = 0; k < 256; k++)
-        lightKeyNormal(g_brightRamp[k >> 4], g_brightRamp[k & 15], g_brightRamp[0], g_keyNormal[k]);
+        lightKeyNormal(g_brightRamp[k >> 4], g_blockRamp[k & 15], g_brightRamp[0], g_keyNormal[k]);
 }
 
 signed char g_keyNormal[256][3];

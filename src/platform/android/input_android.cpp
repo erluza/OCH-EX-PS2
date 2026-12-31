@@ -30,7 +30,7 @@ unsigned int menuFaceSwap(unsigned int buttons);
 
 namespace {
 enum Role { R_NONE, R_ROW, R_LOOK, R_DPAD, R_BUTTON, R_PAUSE, R_HOTBAR, R_MENU, R_HINT, R_EDIT };
-struct Finger { bool on; Role role; float x0, y0, x, y; unsigned int t0; bool moved, held; unsigned int bit; int row; bool slide; };
+struct Finger { bool on; Role role; float x0, y0, x, y; unsigned int t0; bool moved, held; unsigned int bit; int row; bool slide, fwd; };
 struct Ev { int id, action; float x, y; };
 const int MAXF = 10;
 Finger s_f[MAXF];
@@ -71,6 +71,7 @@ std::vector<unsigned int> s_pulse;
 
 unsigned int s_bits = 0;
 int s_dir = -1;
+bool s_northJump = false;
 bool s_crouch = false, s_jumpWas = false, s_guard = false;
 int s_slot = -1;
 float s_lookX = 0, s_lookY = 0;
@@ -471,6 +472,7 @@ void perFrame() {
 
     s_bits = 0;
     s_dir = -1;
+    s_northJump = false;
     s_row = 0;
     float ring = -0.04f;
     bool down = false;
@@ -480,7 +482,15 @@ void perFrame() {
         if (!f.on) continue;
         const bool longPress = !f.moved && s_now - f.t0 >= HOLD_MS;
         switch (f.role) {
-            case R_DPAD: { const int c = dpadCell(p, f.x, f.y); if (c != 4) s_dir = c; else if (g_touchSwap && !flying()) s_bits |= BTN_CROSS; break; }
+            case R_DPAD: {
+                const int c = dpadCell(p, f.x, f.y);
+                if (c != 4) { s_dir = c; f.fwd = c < 3; }
+                else if (g_touchSwap && !flying()) {
+                    s_bits |= BTN_CROSS;
+                    if (f.fwd) { s_dir = 1; s_northJump = true; }
+                }
+                break;
+            }
             case R_BUTTON: s_bits |= f.bit; break;
             case R_PAUSE: if (longPress && !f.held) { f.held = true; s_pulse.push_back(BTN_SELECT); } break;
             case R_ROW: s_row |= rowHit(p, f.x, f.y, gameModeTouchRide()); break;
@@ -795,7 +805,7 @@ void androidDrawOverlay(int W, int H) {
     const bool fwd = !ride && s_dir >= 0 && s_dir < 3;
     if (fwd) { put(p.dx, p.dy, 0, 26, 26, s_dir == 0); put(p.dx + 2 * p.cell, p.dy, 26, 26, 26, s_dir == 2); }
     if (!ride) {
-    put(p.dx + p.cell, p.dy, 0, 0, 26, s_dir == 1);
+    put(p.dx + p.cell, p.dy, 0, 0, 26, s_dir == 1 && !s_northJump);
     put(p.dx, p.dy + p.cell, 26, 0, 26, s_dir == 3 || s_dir == 6);
     put(p.dx + p.cell, p.dy + 2 * p.cell, 52, 0, 26, s_dir >= 6);
     put(p.dx + 2 * p.cell, p.dy + p.cell, 78, 0, 26, s_dir == 5 || s_dir == 8);

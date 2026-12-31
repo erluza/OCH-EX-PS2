@@ -760,6 +760,11 @@ static inline bool isSolidRenderTile(const unsigned char* lc, int cx, int cy, in
     return false;
 }
 
+static inline bool plantOneSided(const World* w, unsigned char id, int gx, int y, int gz) {
+    return isOneSidedPlant(id) &&
+           !(id == BLOCK_TALLGRASS && worldData(w, gx, y, gz) == TG_DEAD_SHRUB);
+}
+
 bool sectionCannotEmit(const World* w, int ox, int oz, int si) {
 
     if (!worldReady(w, ox, oz)) return false;
@@ -835,7 +840,7 @@ int meshPass(const World* w, int ox, int oz, int y0, int y1, ChunkVertex* out, i
             continue;
         }
 
-        if (layer == 3 && isOneSidedPlant(id)) { sawPlant = true; continue; }
+        if (layer == 3 && plantOneSided(w, id, gx, y, gz)) { sawPlant = true; continue; }
         if (layer == 3 && isRowsShaped(id)) {
             if (out && n + 48 > cap) return -1;
             if (out) emitCropRows(out, n, gx, y, gz, id, worldData(w, gx, y, gz), lightKeyColor(LLB(gx, y, gz)));
@@ -1162,7 +1167,7 @@ int meshPass(const World* w, int ox, int oz, int y0, int y1, ChunkVertex* out, i
         for (int y = y0; y < y1; y++) {
             int gx = ox + lx, gz = oz + lz;
             unsigned char id = worldBlock(w, gx, y, gz);
-            if (!isOneSidedPlant(id)) continue;
+            if (!plantOneSided(w, id, gx, y, gz)) continue;
             const int nv = isRowsShaped(id) ? 24 : 12;
             if (out && n + nv > cap) return -1;
             if (!out) { n += nv; continue; }
@@ -1354,13 +1359,13 @@ int meshSectionSink(const World* w, int ox, int oz, int y0, int y1,
                 continue;
 
             case SHAPE_WHEAT:
-                if (isOneSidedPlant(id)) { sawPlant = true; continue; }
+                if (plantOneSided(w, id, gx, y, gz)) { sawPlant = true; continue; }
                 if (!sinkReserve(&sk, 3, 48)) return -1;
                 nn = emitCropRows(sk.buf[3], nn, gx, y, gz, id, worldData(w, gx, y, gz), lightKeyColor(lightLazy(w, lc, llc, base, gx, y, gz)));
                 continue;
 
             case SHAPE_CROSS: case SHAPE_REEDS:
-                if (isOneSidedPlant(id)) { sawPlant = true; continue; }
+                if (plantOneSided(w, id, gx, y, gz)) { sawPlant = true; continue; }
                 if (!sinkReserve(&sk, 3, 24)) return -1;
                 emitCross(sk.buf[3], nn, gx, y, gz, id, worldData(w, gx, y, gz), lightKeyColor(lightLazy(w, lc, llc, base, gx, y, gz)), true, w);
                 nn += 24;
@@ -1647,8 +1652,8 @@ int meshSectionSink(const World* w, int ox, int oz, int y0, int y1,
         for (int y = y0; y < y1; y++) {
             const int base = (((lx + 1) * 18 + (lz + 1)) * 18) + (y - y0 + 1);
             const unsigned char id = lc[base];
-            if (!isOneSidedPlant(id)) continue;
             const int gx = ox + lx, gz = oz + lz;
+            if (!plantOneSided(w, id, gx, y, gz)) continue;
             const unsigned int br = lightKeyColor(lightLazy(w, lc, llc, base, gx, y, gz));
             if (isRowsShaped(id)) {
                 if (!sinkReserve(&sk, 3, 24)) return -1;

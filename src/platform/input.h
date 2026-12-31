@@ -46,6 +46,7 @@ struct InputPcExtra {
     int slotStep;
     bool toggleHud;
     bool toggleDebug;
+    bool chatPressed;
 };
 void inputPcTake(InputPcExtra* out);
 

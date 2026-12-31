@@ -33,6 +33,9 @@ struct MenuState {
     char newWorldName[64];
     char newWorldSeed[64];
 
+    // Generic OSK buffer for the Multiplayer / Direct-Connect address fields.
+    char oskServerText[128];
+
     bool findSeedPending;
 
     char statusMsg[128];
@@ -71,6 +74,8 @@ enum OskTarget {
     OSK_TARGET_BOOK       = 16,
     OSK_TARGET_PLAYER     = 32,
     OSK_TARGET_RENAME     = 64,
+    OSK_TARGET_SERVER     = 128,
+    OSK_TARGET_CHAT       = 256,
 };
 void startOsk(int target, const char* desc, const char* intext, int maxLen = 64, int caret = -1);
 
@@ -169,6 +174,9 @@ void inBedRenderFade(MenuState& s);
 
 extern bool g_deadScreen;
 void deadScreenOpen();
+
+// In-game chat OSK result (implemented in client/player/player.cpp).
+void gameChatSubmit(const char* text);
 
 void closeGameScreens();
 

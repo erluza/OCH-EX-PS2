@@ -15,6 +15,8 @@
 #include "gpu/gui_atlas.h"
 #include "platform/audio/sound.h"
 #include "world/item/creative_items.h"
+#include "world/level/dimension.h"
+#include "world/entity/local_player.h"
 #include "world/level/level.h"
 #include "client/gui/game_hints.h"
 #if defined(PLATFORM_PS2)
@@ -175,6 +177,8 @@ struct LceCreativeScreen : LceContainerScreen {
             if (en) it = EnchantedBookItem::createForEnchantment(EnchantmentInstance(en, en->getMaxLevel()));
         }
         if (!e) it.setNull();
+
+        else if (e->id == ITEM_MAP) it.data = (short)g_level.getAuxValueForMap(g_level.player->getXuid(), g_dimension, 0, 0, 3);
         return it;
     }
 
