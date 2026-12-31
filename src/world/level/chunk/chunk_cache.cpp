@@ -62,7 +62,7 @@ static void evict(World* w, int slotIdx) {
 
     for (int i = 0; i < 256; i++) {
         unsigned char** pg = &w->dataCol[(slotIdx << 8) | i];
-        if (*pg) { free(*pg); *pg = 0; w->dataPages--; }
+        if (*pg) { delete[] *pg; *pg = 0; w->dataPages--; }
     }
     memset(&w->heightmap[slotIdx << 8], 0, 256);
     if (w->rainHeight) memset(&w->rainHeight[slotIdx << 8], 255, 256);

@@ -322,6 +322,7 @@ extern float g_brightRamp[16];
 // raw ramp so mob spawning and light level queries are unchanged.
 extern unsigned int g_brightRenderColor[16];
 extern float g_brightRenderRamp[16];
+extern float g_blockRamp[16];
 extern int g_legacyGamma;
 unsigned int legacyGammaABGR(unsigned int c);
 float legacyGammaChannelF(float c);
@@ -342,7 +343,6 @@ static inline float brightGammaApply(float b, float gamma) {
 void chunkInitBrightRamp(void);
 
 #define ENTITY_LIGHT_FLOOR     0.0f
-#define TILE_ENTITY_LIGHT_FLOOR 0.4f
 static inline unsigned int brightColorFloored(int raw, float floorB) {
     if (raw < 0)  raw = 0;
     if (raw > 15) raw = 15;
@@ -442,6 +442,15 @@ static inline void lightKeyNormal(float rampSky, float rampBlock, float floorB, 
     out[0] = (signed char)(b * 127.0f + 0.5f);
     out[1] = (signed char)(a * 127.0f + 0.5f);
     out[2] = (signed char)(c * 127.0f + 0.5f);
+}
+
+static inline float lightBlockTerm(int i, float floorB) {
+    const float v = 1.0f - i / 15.0f, b = (1.0f - v) / (v * 3.0f + 1.0f) * 1.5f;
+    const float rgb[3] = { b, b * ((b * 0.6f + 0.4f) * 0.6f + 0.4f), b * (b * b * 0.6f + 0.4f) };
+    static const float lum[3] = { 0.299f, 0.587f, 0.114f };
+    float out = floorB - (0.03f * 0.96f + 0.03f);
+    for (int k = 0; k < 3; k++) { const float c = rgb[k] * 0.96f + 0.03f; out += lum[k] * ((c > 1.0f ? 1.0f : c) * 0.96f + 0.03f); }
+    return out;
 }
 
 struct ChunkVertex;

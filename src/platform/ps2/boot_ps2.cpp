@@ -54,6 +54,8 @@ void usbStop() {
     for (int i = 0; i < 1000 && (hc[2] & 1); i++) {}
     ee_kmode_exit();
 }
+
+void loadMx4sio() { int ret; SifExecModuleBuffer(mx4sio_bd_irx, size_mx4sio_bd_irx, 0, 0, &ret); }
 enum Disk { BLOCK, PFS, MMCE };
 void resetIop(Disk disk) {
     usbStop();
@@ -77,7 +79,6 @@ void resetIop(Disk disk) {
     }
     LOAD(bdm); LOAD(bdmfs_fatfs);
     LOAD(usbd_mini); LOAD(usbmass_bd_mini);
-    LOAD(mx4sio_bd);
     LOAD(ps2dev9); LOAD(ps2atad);
     if (disk == PFS) {
 
@@ -126,9 +127,13 @@ const char* ps2StorageBoot(const char* argv0) {
     if (!tail) return argv0;
 
     resetIop(BLOCK);
+    bool sd = strncmp(argv0, "sdc", 3) == 0 || strncmp(argv0, "mx4sio", 6) == 0;
+    if (sd) loadMx4sio();
 
     static char path[320];
-    for (int tries = 0; tries < 60; tries++) {
+    for (int tries = 0; tries < 90; tries++) {
+
+        if (tries == 60 && !sd) loadMx4sio();
         snprintf(path, sizeof path, "%s", argv0);
         if (exists(path)) return path;
         for (int u = 0; u < 5; u++) {

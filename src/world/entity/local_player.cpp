@@ -298,9 +298,12 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     static bool s_jumpEatenByDismount = false;
     if (!(btn & BTN_START)) s_jumpEatenByDismount = false;
 
-    if (jumping && onMount) {
-        ride(0);
-        s_jumpEatenByDismount = true;
+    static int s_heldSinceBoarding = 0;
+    s_heldSinceBoarding = onMount ? s_heldSinceBoarding & btn : btn;
+    const int pressed = btn & ~s_heldSinceBoarding;
+
+    if (onMount) {
+        if (pressed & BTN_START) { ride(0); s_jumpEatenByDismount = true; }
     } else if (jumping) {
         if (inLiquid)                            yd += 0.04f;
         else if (onGround && !s_jumpEatenByDismount) jumpFromGround();
@@ -317,7 +320,7 @@ void LocalPlayer::aiStep(unsigned int btn, unsigned char lx, unsigned char ly,
     else if (downNow && !prevSneakBtn) sneaking = !sneaking;
     prevSneakBtn = downNow;
 
-    if (riding && sneaking) { ride(0); sneaking = false; }
+    if (riding) { if ((pressed & BTN_DOWN) && !flying) ride(0); sneaking = false; }
     if (sneaking) { xs *= 0.3f; yf *= 0.3f; }
 
     if (isUsingItem()) { xs *= 0.2f; yf *= 0.2f; }

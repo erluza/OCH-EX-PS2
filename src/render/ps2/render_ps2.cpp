@@ -1,6 +1,7 @@
 
 #include "render/render_manager.h"
 void chunkMeshFree(void* p);
+void* chunkMeshBorrowOrAsk(__SIZE_TYPE__ n);
 #include "gpu/texture.h"
 #include "platform/sys.h"
 #include "util/prof.h"
@@ -346,7 +347,7 @@ int lumMode() {
 }
 bool lumAlphaBlend() { return lumMode() != 0; }
 
-void convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
+bool convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
     const int bpt = bitsPerTexel(p.fmt);
     const int rowBytes = p.stride * bpt / 8;
     const unsigned char* src = (const unsigned char*)p.px;
@@ -357,12 +358,12 @@ void convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
     const bool lum = t->lumAlpha && p.fmt == TEX_FMT_8888;
     const bool needConvert = lum || swz || p.fmt == TEX_FMT_4444 || p.fmt == TEX_FMT_5650 || p.stride != p.w ||
                              ((uintptr_t)src & 15) || (srcBytes & 15);
-    if (!needConvert) { t->conv = 0; return; }
+    if (!needConvert) { t->conv = 0; return true; }
     const int outBpt = t->psm == GS_PSM_32 ? 32 : t->psm == GS_PSM_16 ? 16 : bpt;
     const size_t outRow = (size_t)p.w * outBpt / 8;
     const size_t outBytes = (outRow * p.h + 15) & ~(size_t)15;
     unsigned char* out = alloc(outBytes);
-    if (!out) { t->conv = 0; return; }
+    if (!out) { t->conv = 0; return false; }
     memset(out, 0, outBytes);
 
     const unsigned char* lin = src;
@@ -402,9 +403,16 @@ void convert(GsTex* t, const Pending& p, unsigned char* (*alloc)(size_t)) {
     }
     free(tmp);
     t->conv = out;
+    return true;
 }
 
-unsigned char* heapAlloc(size_t n) { return (unsigned char*)memalign(64, n); }
+unsigned char* heapAlloc(size_t n) {
+    void* p = memalign(64, n);
+#if !defined(ALLOC_TRACE)
+    if (!p) p = chunkMeshBorrowOrAsk(n);
+#endif
+    return (unsigned char*)p;
+}
 unsigned char* frameAlloc(size_t n) { return (unsigned char*)arenaAlloc((int)n); }
 
 void buildClut(GsTex* t, const Pending& p, unsigned int* dst) {
@@ -461,8 +469,8 @@ int usableMips(const GsTex* t, const Pending& p) {
 
 bool makeResident(GsTex* t, const Pending& p, bool scratch) {
     if (t->convDirty) {
-        if (!scratch) free(t->conv);
-        convert(t, p, scratch ? frameAlloc : heapAlloc);
+        if (!scratch) chunkMeshFree(t->conv);
+        if (!convert(t, p, scratch ? frameAlloc : heapAlloc)) return false;
         if (t->psm == GS_PSM_8 || t->psm == GS_PSM_4) {
             if (!t->clut) t->clut = scratch ? (unsigned int*)arenaAlloc(1024) : (unsigned int*)memalign(64, 1024);
             if (t->clut) buildClut(t, p, t->clut);

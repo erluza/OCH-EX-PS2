@@ -1,22 +1,19 @@
 <div align="center"><img src="https://raw.githubusercontent.com/Pencea-Flavius/OldGenCraft/main/.github/assets/splash.gif" width="640" alt="Minecraft: Old-Gen Edition"></div>
 
-Sheep are back, a new Host Options menu, Auto Swim, and a bigger crosshair. It also has every fix that was added to 2.1.2 after its first upload.
-
-> [!NOTE]
-> **All files were replaced three times on December 30, after the first upload:** first with a fix for pistons, then with fixes for the camera and for touch, then with a fix for silverfish and slimes. If you downloaded 2.1.3 before that, please download it again.
+A fix for late and lost controller presses on the PlayStation 2, and for missing chunks on the GameCube.
 
 ## Downloads
 
 | Platform | File | Status |
 |---|---|---|
-| **PSP** | `Minecraft-Old-Gen-Edition-v2.1.3-PSP.zip` | Stable |
-| **PlayStation 2** | `Minecraft-Old-Gen-Edition-v2.1.3-PS2.zip` | Playable |
-| **Android** 2.0 and newer | `Minecraft-Old-Gen-Edition-v2.1.3-Android.apk` | Playable |
-| **PC (Linux)** | `Minecraft-Old-Gen-Edition-v2.1.3-PC-Linux-x86_64.zip` | Playable |
-| **Wii** | `Minecraft-Old-Gen-Edition-v2.1.3-Wii.zip` | Playable |
-| **Nintendo 3DS** | `Minecraft-Old-Gen-Edition-v2.1.3-3DS.cia` (install with FBI), or the `.zip` for the Homebrew Launcher | Playable |
-| **Xbox** (the first one) | `Minecraft-Old-Gen-Edition-v2.1.3-Xbox.zip` | Playable |
-| **GameCube** | `Minecraft-Old-Gen-Edition-v2.1.3-GameCube-WIP.zip` | 🚧 Work in progress |
+| **PSP** | `Minecraft-Old-Gen-Edition-v2.1.4-PSP.zip` | Stable |
+| **PlayStation 2** | `Minecraft-Old-Gen-Edition-v2.1.4-PS2.zip` | Playable |
+| **Android** 2.0 and newer | `Minecraft-Old-Gen-Edition-v2.1.4-Android.apk` | Playable |
+| **PC (Linux)** | `Minecraft-Old-Gen-Edition-v2.1.4-PC-Linux-x86_64.zip` | Playable |
+| **Wii** | `Minecraft-Old-Gen-Edition-v2.1.4-Wii.zip` | Playable |
+| **Nintendo 3DS** | `Minecraft-Old-Gen-Edition-v2.1.4-3DS.cia` (install with FBI), or the `.zip` for the Homebrew Launcher | Playable |
+| **Xbox** (the first one) | `Minecraft-Old-Gen-Edition-v2.1.4-Xbox.zip` | Playable |
+| **GameCube** | `Minecraft-Old-Gen-Edition-v2.1.4-GameCube-WIP.zip` | 🚧 Work in progress |
 
 Each zip has a `README.txt` with the install steps.
 
@@ -28,38 +25,27 @@ Each zip has a `README.txt` with the install steps.
 
 **Updating from any 2.x version?** Your worlds still open. Back up your `saves` folder, then copy the new version over the old one. Worlds from v1.x and from Pocket Edition do not open.
 
-## Changed since 2.1.2
+## Changed since 2.1.3
+
+**PlayStation 2**
+- Button presses came late or got lost, and the camera went on turning after you let go of the stick. When started from USB or a hard drive, the game kept looking for an MX4SIO SD card adapter, and the controller could not be read while it did, about 0.1 seconds in every second. Now it only looks for one when the game is not found anywhere else. Thank you to Sawkez, who found the cause in [#63](https://github.com/Pencea-Flavius/OldGenCraft/issues/63). **We could not test this on a real PS2 yet**, so please tell us if it is better.
+- If you start the game from an MX4SIO card through an older launcher, the start can take about 6 seconds longer.
+- The menu background could show up with a black land and a purple sky.
+- After leaving a world, the menu background could be missing, with dirt in its place and a red "TEX LOAD FAIL" line at the top. New in the second upload, from December 31. The PSP got the same fix.
+
+**GameCube**
+- In jungles and other dense places the memory filled up: parts of the world were missing or dark, and "STORAGE OOM" could show up. The view distance now gets shorter by itself when a place does not fit. Only tested in an emulator so far.
 
 **All platforms**
-- Animals walk away and make room for others again, like on the consoles. Before, the area around you filled up with the same animals, so in some worlds sheep never appeared. Animals you keep in a pen stay.
-- Host Options (in the Game Info menu) now has the full list from the later console versions, without leaving the world: fire, TNT, daylight cycle, keep inventory, mobs, loot, drops and regeneration, plus time of day, difficulty, game mode, weather and the world spawn point. Time, game mode, weather and spawn point need Host Privileges, which turns off achievements in that world.
-- The game writes in the chat what you changed.
-- A piston placed where there was already redstone power could push two ways at once and keep two arms. Now it pushes one way, and an extra arm in your world goes away when something next to it changes. This is the fix from the second upload.
-- Silverfish could not hurt you at all, and medium slimes could not on flat ground. Now they do. New in the fourth upload.
-- Camera, new in the third upload:
-  - In Creative, a camera you point at takes a picture whatever you hold. One next to you does it too, if the click has nothing else to do.
-  - A camera that is already counting down no longer blocks another one that is ready.
-  - The outline of the block you look at no longer shows up in photos.
-- Auto Swim, a new option in Settings > Control: you swim up by yourself when you walk forward in water. It starts on for PSP and Android, and off for the rest.
+- The same memory fixes are in every version.
+- Torches and other light blocks are brighter at night, as on the consoles. They were too dark.
+- Chests, signs, mob heads and enchanting tables no longer glow in the dark: they are as dark as the blocks around them. New in the second upload.
+- Climbing into a boat from the water while you hold jump no longer throws you out again. Press jump once more to get out.
+- A baby zombie riding a chicken now chases you and hits, and its body turns with its head.
+- The end poem is twice as big on PS2, Wii, GameCube and Xbox. Speeding it up is slower now, so you can still read it, and the text no longer runs over the buttons.
+- Fewer monsters appear outside at night. Nothing appears within 6 blocks of a torch, as before.
+- A map you take from the Creative menu in the End or the Nether is now a map of that place. It was always the Overworld's, so in the End it stayed blank.
+- The saving screen shows up right away.
+- What's New, in Help & Options > How To Play, now lists 2.1.3 and 2.1.4. New in the second upload.
 
-**PlayStation 2, Wii, GameCube, Xbox and PC**
-- The crosshair is twice as big at HUD Size 2 and 3.
-
-**Android**
-- Holding your finger on an animal with food in your hand feeds it once, and you no longer start eating too. The same goes for trading, shearing and the camera. New in the third upload.
-
-**Xbox**
-- No longer a work in progress: it runs well on real consoles.
-
-**Wii**
-- The triggers of a GameCube controller react when pressed a third of the way.
-
-## Also new if you downloaded 2.1.2 early
-
-These were added to 2.1.2 on December 29 and 30, after its first upload.
-
-- **All platforms:** falling into water, still or flowing, no longer hurts.
-- **GameCube:** the `.iso` starts from an SD card with Swiss, SD cards in a memory card slot are found, and Exit Game goes back to Swiss. Tested on a real GameCube. The card must be FAT32.
-- **PlayStation 2:** 60 FPS is on by default, a missed read of the controller no longer stops the camera, and it should start from an SD card inside a memory card (MMCE) and from newer versions of wLaunchELF. **Not confirmed yet:** this was only tested in PCSX2, so we do not know if it fixes the camera delay or the freeze at the start on a real PS2. Please tell us in the issues if it is better, the same or worse.
-
-Coming from an older version? The [2.1.2 notes](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/v2.1.2) and [2.1.1 notes](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/v2.1.1) list what else changed, and this version has it all.
+Coming from an older version? The [2.1.3 notes](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/v2.1.3) and [2.1.2 notes](https://github.com/Pencea-Flavius/OldGenCraft/releases/tag/v2.1.2) list what else changed, and this version has it all.

@@ -1653,8 +1653,14 @@ void gameRender(MenuState& s) {
         static SaveArgs sArgs;
         static volatile bool g_saveThreadDone = false;
         extern volatile int g_powerSuspended;
-        if (saveStage == 0 && g_powerSuspended) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); return; }
-        if (saveStage == 0) {
+
+#if defined(PLATFORM_PSP)
+        extern int g_lowMemPsp;
+        if (saveStage == 0 && g_lowMemPsp) saveStage = 1;
+#endif
+        if (saveStage == 0) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); saveStage = 1; return; }
+        if (saveStage == 1 && g_powerSuspended) { drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true); return; }
+        if (saveStage == 1) {
             sArgs.w = &g_world;
 
             sArgs.commit = g_dimHopTarget == DIM_NO_HOP;
@@ -1690,7 +1696,7 @@ void gameRender(MenuState& s) {
             if (thid >= 0) sysThreadStart(thid, sizeof(SaveArgs), &sArgs);
             else { LevelStorage::save(sArgs.w, sArgs.dir, sArgs.seed, sArgs.gamemode, sArgs.name, false, sArgs.commit); g_saveThreadDone = true; }
             drawGeneratingScreen(s, 0, "Preparing Chunks...", saveTitle(), true);
-            saveStage = 1;
+            saveStage = 2;
             return;
         }
 

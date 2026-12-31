@@ -122,7 +122,7 @@ public:
     MoveControl*    getMoveControl() { return moveControl; }
     JumpControl*    getJumpControl() { return jumpControl; }
     BodyControl*    getBodyControl() { return bodyControl; }
-    PathNavigation* getNavigation()  { return navigation; }
+    PathNavigation* getNavigation();
     Sensing*        getSensing()     { return sensing; }
 
     GoalSelector goalSelector;

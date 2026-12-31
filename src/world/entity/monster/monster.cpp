@@ -101,9 +101,7 @@ bool Monster::isDarkEnoughToSpawn() {
     int yt = (int)floorf(bb.y0);
     int zt = (int)floorf(z);
 
-    int sky = lightSkyGet(level->w, xt, yt, zt) - g_skyDarken;
-    if (sky < 0) sky = 0;
-    if (sky > sharedRandom.nextInt(32)) return false;
+    if (lightSkyGet(level->w, xt, yt, zt) > sharedRandom.nextInt(32)) return false;
 
     int br = lightRawAt(level->w, xt, yt, zt);
 

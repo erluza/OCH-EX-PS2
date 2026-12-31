@@ -302,7 +302,12 @@ bool worldColumnDrawn(const World* w, float x, float z) {
 static bool s_meshPressure = false;
 unsigned int g_meshBytes = 0, g_meshBytesPeak = 0;
 
-#if defined(PLATFORM_XBOX)
+#if defined(PLATFORM_XBOX) || defined(PLATFORM_GC)
+#define SQUARE_FITS 1
+#else
+#define SQUARE_FITS 0
+#endif
+#if SQUARE_FITS
 
 static int s_drawnDropped = 0;
 static void squareFit(unsigned drawnBytes, unsigned pool) {
@@ -310,7 +315,12 @@ static void squareFit(unsigned drawnBytes, unsigned pool) {
     s_calm++;
     if (s_drawnDropped >= 8) {
         s_drawnDropped = 0; s_calm = 0;
-        if (g_squareChunks - s_squareBackoff > 4) s_squareBackoff++;
+#if defined(PLATFORM_GC)
+        const int least = 3;
+#else
+        const int least = 4;
+#endif
+        if (g_squareChunks - s_squareBackoff > least) s_squareBackoff++;
     } else if (s_calm >= 300) {
         s_calm = 0; s_drawnDropped = 0;
         const unsigned n = g_squareChunks - s_squareBackoff;
@@ -319,6 +329,9 @@ static void squareFit(unsigned drawnBytes, unsigned pool) {
     const float reach = (g_squareChunks - s_squareBackoff) * 8.0f - 8.0f;
     g_viewDistEff = s_squareBackoff && reach < s_lastSlider ? reach : s_lastSlider;
 }
+
+#endif
+#if defined(PLATFORM_XBOX)
 
 static void leafBandStep(World* w, float camX, float camZ) {
     extern int g_fancyGraphics, g_fancyLeaves;
@@ -344,6 +357,13 @@ static void leafBandStep(World* w, float camX, float camZ) {
 
 bool worldEditRetryPending();
 static void meshBudgetStep(World* w, float camX, float camZ) {
+#if defined(PLATFORM_WII) || defined(PLATFORM_3DS) || defined(PLATFORM_XBOX) || defined(PLATFORM_PSP) || \
+    (defined(PLATFORM_PS2) && !defined(ALLOC_TRACE))
+    void* chunkMeshBorrowOrAsk(size_t n);
+    lightReserve(w, chunkMeshBorrowOrAsk);
+#else
+    lightReserve(w, 0);
+#endif
     extern int g_lowMemHeap;
 
 #if !defined(PLATFORM_PS2) && !defined(PLATFORM_XBOX)
@@ -358,14 +378,14 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
 
     unsigned int bytes = 0;
     bool spilled = false;
-#if defined(PLATFORM_XBOX)
+#if SQUARE_FITS
     unsigned int drawnBytes = 0;
 #endif
     for (int i = 0; i < w->slotN * w->slotN; i++)
         for (int si = 0; si < N_SECTIONS; si++) {
             const ChunkSection* s = &w->chunks[i].sec[si];
             bytes += chunkSectionBytes(s);
-#if defined(PLATFORM_XBOX)
+#if SQUARE_FITS
             if (w->slots[i].resident && colInRange(w->chunks[i].ox >> 4, w->chunks[i].oz >> 4, camX, camZ, 0.0f, 0.0f, 1, false))
                 drawnBytes += chunkSectionBytes(s);
 #endif
@@ -374,7 +394,7 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
     g_meshSpilled = spilled;
     g_meshBytes = bytes;
     if (bytes > g_meshBytesPeak) g_meshBytesPeak = bytes;
-#if defined(PLATFORM_XBOX)
+#if SQUARE_FITS
     squareFit(drawnBytes, pool);
 #endif
 
@@ -392,7 +412,7 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
     const bool headroom = pool && chunkMeshPoolLargest() < (448u << 10);
     const bool hard = bytes >= HARD || want || headroom || chunkMeshHeapLow();
 
-    s_meshPressure = (pool ? want || chunkMeshHeapLow() : hard || bytes >= TARGET) || chunkMeshHeapTight();
+    s_meshPressure = pool ? want : hard || bytes >= TARGET || chunkMeshHeapTight();
     if (!hard) return;
 
     int freed = 0;
@@ -430,7 +450,7 @@ static void meshBudgetStep(World* w, float camX, float camZ) {
         }
         if (!far) return;
         streamFreeSection(far);
-#if defined(PLATFORM_XBOX)
+#if SQUARE_FITS
         if (farDrawn) s_drawnDropped++;
 #endif
         profAdd(PROFC_MESHEVICT, 1);
@@ -622,7 +642,7 @@ void worldDraw(const World* cw, float camX, float camY, float camZ, float viewDi
 
     if (g_meshOOM) {
         g_meshOOM = 0;
-#if defined(PLATFORM_XBOX)
+#if SQUARE_FITS
         s_oomFrames = -1;
 #endif
         if (++s_oomFrames >= OOM_FRAMES_BEFORE_BACKOFF) {

@@ -1138,6 +1138,10 @@ void Renderer::DialogEnd() {}
 void Renderer::DialogPresent() { EndFrame(); }
 void Renderer::WaitDrawBufferHidden() {}
 
+#if defined(PLATFORM_GC)
+char* g_iconPng = 0;
+size_t g_iconPngSize = 0;
+#endif
 bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
     if (shrink < 1) shrink = 1;
     if (outW <= 0) outW = shrink == 1 ? FBW : SW / shrink;
@@ -1146,7 +1150,14 @@ bool Renderer::ScreenshotPng(const char* path, int shrink, int outW, int outH) {
     if (shrink < 1) return false;
     const int x0 = (FBW - outW * shrink) / 2, y0 = (FBH - outH * shrink) / 2;
     GX_DrawDone();
+#if defined(PLATFORM_GC)
+
+    extern bool g_photoIsIcon;
+    if (g_photoIsIcon) { free(g_iconPng); g_iconPng = 0; }
+    FILE* f = g_photoIsIcon ? open_memstream(&g_iconPng, &g_iconPngSize) : fopen(path, "wb");
+#else
     FILE* f = fopen(path, "wb");
+#endif
     if (!f) return false;
     png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, 0, 0, 0);
     png_infop info = png ? png_create_info_struct(png) : 0;

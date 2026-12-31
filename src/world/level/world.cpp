@@ -280,14 +280,14 @@ void worldFree(World* w) {
     for (int i = 0; i < WORLD_CHUNKS_X * WORLD_CHUNKS_Z; i++) {
         chunkFreeMesh(&w->chunks[i]);
 
-        free(w->slots[i].pendingTail);
+        delete[] w->slots[i].pendingTail;
         w->slots[i].pendingTail = 0; w->slots[i].pendingTailLen = 0; w->slots[i].hadTail = false;
     }
     blockFree(w);
     if (w->dataCol) {
 
         for (int i = 0; i < w->cols; i++)
-            if (w->dataCol[i]) free(w->dataCol[i]);
+            if (w->dataCol[i]) delete[] w->dataCol[i];
         delete[] w->dataCol; w->dataCol = 0; w->dataPages = 0;
     }
     lightFree(w);

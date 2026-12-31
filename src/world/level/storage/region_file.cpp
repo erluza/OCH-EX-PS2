@@ -5,6 +5,7 @@
 #include "world/level/storage/region_file.h"
 #include "util/endian.h"
 
+#include <new>
 #include <cstring>
 #include <cstdio>
 
@@ -39,8 +40,9 @@ namespace { struct ZGuard {
 static bool zRoom(int n) {
     if (n <= s_zbufCap) return true;
     n = (n + 4095) & ~4095;
-    unsigned char* p = (unsigned char*)realloc(s_zbuf, n);
+    unsigned char* p = new (std::nothrow) unsigned char[n];
     if (!p) return false;
+    delete[] s_zbuf;
     s_zbuf = p; s_zbufCap = n;
     return true;
 }
@@ -75,17 +77,17 @@ RegionFile::RegionFile(const char* path)
     : file(NULL), offsets(0), emptyChunk(0), freeBits(0), knownSectors(0) {
     snprintf(filename, sizeof(filename), "%s", path);
 
-    offsets    = (int*)malloc(SECTOR_INTS * sizeof(int));
-    emptyChunk = (int*)malloc(SECTOR_INTS * sizeof(int));
-    freeBits   = (unsigned char*)malloc((RF_MAX_SECTORS + 7) / 8);
+    offsets    = new (std::nothrow) int[SECTOR_INTS];
+    emptyChunk = new (std::nothrow) int[SECTOR_INTS];
+    freeBits   = new (std::nothrow) unsigned char[(RF_MAX_SECTORS + 7) / 8];
     if (emptyChunk) memset(emptyChunk, 0, SECTOR_INTS * sizeof(int));
 }
 
 RegionFile::~RegionFile() {
     close();
-    free(offsets);
-    free(emptyChunk);
-    free(freeBits);
+    delete[] offsets;
+    delete[] emptyChunk;
+    delete[] freeBits;
 }
 
 bool RegionFile::open() {

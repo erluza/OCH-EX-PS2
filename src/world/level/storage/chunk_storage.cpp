@@ -286,7 +286,7 @@ static int chunkWriter(unsigned int, void*) {
             if (!putRecord(j.cx, j.cz, j.toMain, s_wbuf, len))
                 LOGI("chunkStorage: queued write of %d,%d failed\n", j.cx, j.cz);
         }
-        free(j.raw);
+        delete[] j.raw;
         j.raw = 0;
         s_wqHead = s_wqHead + 1;
     }
@@ -295,7 +295,7 @@ static int chunkWriter(unsigned int, void*) {
 
 static void writerStart() {
     if (s_writerThid >= 0) return;
-    if (!s_wbuf) s_wbuf = (unsigned char*)malloc(CH_HDR + CH_RLE_MAX + 8 + CH_TAIL_MAX);
+    if (!s_wbuf) s_wbuf = new (std::nothrow) unsigned char[CH_HDR + CH_RLE_MAX + 8 + CH_TAIL_MAX];
     if (!s_wbuf) return;
     if (s_writerWake < 0) s_writerWake = sysSemaCreate("mcWriteWake", 0, 1);
     if (s_writerWake < 0) return;
@@ -321,7 +321,7 @@ static void writerStop() {
     sysThreadWaitEnd(s_writerThid);
     sysThreadDelete(s_writerThid);
     s_writerThid = -1;
-    free(s_wbuf);
+    delete[] s_wbuf;
     s_wbuf = 0;
 }
 
@@ -441,7 +441,7 @@ bool chunkStorageLoad(World* w, int cx, int cz, bool* outPopulated, bool* outLit
         int tlen = (int)getU32(t);
         if (tlen > 0 && tlen <= CH_TAIL_HARD && CH_HDR + rleLen + 8 + tlen <= len &&
             getU32(t + 4) == crc32(t + 8, tlen)) {
-            lc->pendingTail = (unsigned char*)malloc(tlen);
+            lc->pendingTail = new (std::nothrow) unsigned char[tlen];
             if (lc->pendingTail) { memcpy(lc->pendingTail, t + 8, tlen); lc->pendingTailLen = tlen; }
             lc->hadTail = true;
         } else {
@@ -593,7 +593,7 @@ void chunkStorageSaveAsync(World* w, int cx, int cz) {
     const int tlen = stageTail(w, cx, cz, s_tail, big, &at);
 
     if (tlen > CH_TAIL_MAX) { chunkStorageSave(w, cx, cz); return; }
-    unsigned char* raw = (unsigned char*)malloc(CH_RAW + tlen);
+    unsigned char* raw = new (std::nothrow) unsigned char[CH_RAW + tlen];
     if (!raw) {
 
         chunkStorageSave(w, cx, cz);
@@ -608,7 +608,7 @@ void chunkStorageSaveAsync(World* w, int cx, int cz) {
 }
 
 void chunkDropPendingTail(LevelChunk* lc) {
-    free(lc->pendingTail);
+    delete[] lc->pendingTail;
     lc->pendingTail = 0;
     lc->pendingTailLen = 0;
 }

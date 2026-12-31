@@ -227,6 +227,10 @@ Mob* Mob::getLastHurtMob() {
     return (Mob*)e;
 }
 
+PathNavigation* Mob::getNavigation() {
+    return riding && riding->getEntityTypeId() == EntityTypes::IdChicken ? ((Mob*)riding)->navigation : navigation;
+}
+
 void Mob::newServerAiStep() {
     noActionTime++;
     checkDespawn();

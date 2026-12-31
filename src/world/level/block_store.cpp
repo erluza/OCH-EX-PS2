@@ -1,4 +1,5 @@
 
+#include <new>
 #include "world/level/world.h"
 
 #include <stdlib.h>
@@ -28,7 +29,7 @@ void blockAlloc(World* w) {
 
 void blockFree(World* w) {
     for (int i = 0; i < BS_SECTIONS; i++)
-        if (w->bsec[i].page) { free(w->bsec[i].page); w->bsec[i].page = 0; }
+        if (w->bsec[i].page) { delete[] w->bsec[i].page; w->bsec[i].page = 0; }
     blockAlloc(w);
 }
 
@@ -66,7 +67,7 @@ void blockStats(const World* w, int* uniform, int* paletted, int* raw) {
 }
 
 static bool secPageUp(World* w, BlockSection* s) {
-    unsigned char* p = (unsigned char*)calloc(1, BS_PAL_PAGE);
+    unsigned char* p = new (std::nothrow) unsigned char[BS_PAL_PAGE]();
     if (!p) { g_blockOomDrops++; return false; }
     s->pal[0] = s->uniform;
     s->palN = 1;
@@ -77,7 +78,7 @@ static bool secPageUp(World* w, BlockSection* s) {
 }
 
 static bool secRawUp(World* w, BlockSection* s) {
-    unsigned char* raw = (unsigned char*)malloc(BS_CELLS);
+    unsigned char* raw = new (std::nothrow) unsigned char[BS_CELLS];
     if (!raw) { g_blockOomDrops++; return false; }
     const unsigned char* p = s->page;
     for (int i = 0; i < BS_CELLS; i += 2) {
@@ -85,7 +86,7 @@ static bool secRawUp(World* w, BlockSection* s) {
         raw[i]     = s->pal[b & 0x0F];
         raw[i + 1] = s->pal[b >> 4];
     }
-    free(s->page);
+    delete[] s->page;
     s->page = raw;
     s->palN = 0;
     w->blockPageBytes += BS_CELLS - BS_PAL_PAGE;

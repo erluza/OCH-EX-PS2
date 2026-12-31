@@ -47,11 +47,13 @@ static int stageTriVerts(int L) {
     return SCRATCH_VERTS_WL;
 }
 
+void* chunkWorkAlloc(size_t n);
+void chunkMeshFree(void* p);
 static bool tileAlloc() {
     if (!g_tile[0]) {
         size_t verts = 0;
         for (int L = 0; L < 4; L++) verts += (size_t)TILE_VERTS(L);
-        ChunkVertex* base = (ChunkVertex*)memalign(16, verts * sizeof(ChunkVertex));
+        ChunkVertex* base = (ChunkVertex*)chunkWorkAlloc(verts * sizeof(ChunkVertex));
         if (!base) return false;
         size_t at = 0;
         for (int L = 0; L < 4; L++) { g_tile[L] = base + at; at += (size_t)TILE_VERTS(L); }
@@ -60,7 +62,7 @@ static bool tileAlloc() {
         if (!s_stageTri[0]) for (int L = 0; L < 4; L++) s_stageTri[L] = stageTriVerts(L);
         size_t verts = 0;
         for (int L = 0; L < 4; L++) verts += (size_t)quadVerts(s_stageTri[L]);
-        DrawVertex* base = (DrawVertex*)memalign(16, verts * sizeof(DrawVertex));
+        DrawVertex* base = (DrawVertex*)chunkWorkAlloc(verts * sizeof(DrawVertex));
         if (!base) { return false; }
         s_stageBase = base;
         size_t at = 0;
@@ -77,7 +79,7 @@ static bool stageGrow(const MeshSink* sk, int layer, int needTri) {
     for (int L = 0; L < 4; L++) verts += (size_t)quadVerts(cap[L]);
     const size_t maxBytes = g_lowMemHeap ? (2u << 20) : (4u << 20);
     if (verts * sizeof(DrawVertex) > maxBytes) return false;
-    DrawVertex* base = (DrawVertex*)memalign(16, verts * sizeof(DrawVertex));
+    DrawVertex* base = (DrawVertex*)chunkWorkAlloc(verts * sizeof(DrawVertex));
     if (!base) return false;
     size_t at = 0;
     for (int L = 0; L < 4; L++) {
@@ -86,7 +88,7 @@ static bool stageGrow(const MeshSink* sk, int layer, int needTri) {
         at += (size_t)quadVerts(cap[L]);
         s_stageTri[L] = cap[L];
     }
-    free(s_stageBase);
+    chunkMeshFree(s_stageBase);
     s_stageBase = base;
     g_meshFallbacks++;
     g_meshFallbackLayer[layer]++;
