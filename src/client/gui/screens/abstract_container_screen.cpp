@@ -329,6 +329,15 @@ void LceContainerScreen::click(int slot, int button, bool quick) {
         const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
         const std::int16_t protoSlot = valid ? static_cast<std::int16_t>(slot) : static_cast<std::int16_t>(-999);
         och::net::RemoteClient::instance().send_click_window(wid, protoSlot, btn, mode, clicked);
+        // For remote windows, trust server S30/S2F authoritative slot updates.
+        // Keep only simple mode-0 local prediction for responsiveness.
+        if (mode != 0) {
+            if (valid && menu.slots[slot].id == id && menu.slots[slot].customColor != colour) achievementsOnDyed(id);
+            return;
+        }
+        menu.clicked(slot, button, quick);
+        if (valid && menu.slots[slot].id == id && menu.slots[slot].customColor != colour) achievementsOnDyed(id);
+        return; // server will resync; avoid writing remote slots into local inventory
     } else {
         s_lastSlot = -9999; s_lastBtn = -1; s_lastTicks = -1000;
     }
