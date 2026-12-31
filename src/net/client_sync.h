@@ -174,6 +174,7 @@ public:
     bool take_window_items(proto47::WindowItemsPacket* out);
     bool pop_set_slot(proto47::SetSlotPacket* out);
     bool take_held_item_change(std::uint8_t* out);
+    bool take_game_state(proto47::ChangeGameStatePacket* out);
 
     std::uint8_t active_window_id() const { return active_window_id_; }
     std::uint8_t active_window_slots() const { return active_window_slots_; }
@@ -225,6 +226,8 @@ private:
     std::vector<proto47::SetSlotPacket> slot_queue_{};
     std::uint8_t pending_held_slot_{0};
     bool held_slot_dirty_{false};
+    proto47::ChangeGameStatePacket pending_game_state_{};
+    bool game_state_dirty_{false};
 
     std::unordered_map<std::int32_t, ::Entity*> remote_entities_{};
     std::unordered_map<std::string, std::string> remote_player_names_{};

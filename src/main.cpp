@@ -584,6 +584,13 @@ static void netRemoteFrame() {
         // Engine has no separate mayFly field; flying flag is enough for now.
     }
 
+    och::net::proto47::ChangeGameStatePacket gsp;
+    if (rc.take_game_state(&gsp)) {
+        if (gsp.reason == 3 && p->inventory) p->inventory->setCreative(static_cast<int>(gsp.value) == 1);
+        if (gsp.reason == 1) g_world.raining = true;
+        if (gsp.reason == 2) g_world.raining = false;
+    }
+
     och::net::proto47::WindowItemsPacket wpk;
     if (rc.take_window_items(&wpk)) netApplyRemoteWindowItems(p, wpk, rc.active_window_slots());
 

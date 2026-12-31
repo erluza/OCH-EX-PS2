@@ -561,6 +561,12 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             if (!c.ok()) { last_error_ = "bad confirm transaction"; return SessionStatus::protocol_error; }
             return send_framed(encode_confirm_transaction(c.value));
         }
+        case 0x2B: { // Change Game State
+            const auto g = decode_change_game_state(reader);
+            if (!g.ok()) { last_error_ = "bad change game state"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::change_game_state; ev.gameState = g.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
         case 0x38: { // Player List Item
             const auto p = decode_player_list_item(reader);
             if (!p.ok()) { last_error_ = "bad player list item"; return SessionStatus::protocol_error; }

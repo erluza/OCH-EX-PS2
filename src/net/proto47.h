@@ -193,6 +193,12 @@ struct SetExperiencePacket {
     std::int32_t total{0};
 };
 
+// S2B Change Game State.
+struct ChangeGameStatePacket {
+    std::uint8_t reason{0};
+    float value{0.0F};
+};
+
 // S30 Window Items (window 0 = player inventory).
 struct WindowItemsPacket {
     std::uint8_t window_id{0};
@@ -385,6 +391,7 @@ ReadResult<PlayerPosLookPacket> decode_clientbound_pos_look(ByteReader& r) noexc
 ReadResult<BlockChangePacket> decode_block_change(ByteReader& r) noexcept;
 ReadResult<TimeUpdatePacket> decode_time_update(ByteReader& r) noexcept;
 ReadResult<SetExperiencePacket> decode_set_experience(ByteReader& r) noexcept;
+ReadResult<ChangeGameStatePacket> decode_change_game_state(ByteReader& r) noexcept;
 ReadResult<WindowItemsPacket> decode_window_items(ByteReader& r) noexcept;
 ReadResult<SetSlotPacket> decode_set_slot(ByteReader& r) noexcept;
 ReadResult<PlayerAbilitiesPacket> decode_player_abilities(ByteReader& r) noexcept;

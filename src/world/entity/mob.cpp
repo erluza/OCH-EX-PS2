@@ -653,6 +653,12 @@ void Mob::applySwimUrge() {
 }
 
 void Mob::aiStep() {
+    extern bool g_remoteWorld;
+    if (g_remoteWorld && level && this != level->player) {
+        // Remote server is authoritative for non-local entities.
+        jumping = false; xxa = 0; yya = 0; yRotA = 0;
+        return;
+    }
     if (noJumpDelay > 0) noJumpDelay--;
 
     bool farAway = false;

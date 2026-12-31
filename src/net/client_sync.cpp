@@ -147,6 +147,8 @@ void RemoteClient::configure(const RemoteClientConfig& config) {
     slot_queue_.clear();
     pending_held_slot_ = 0;
     held_slot_dirty_ = false;
+    pending_game_state_ = proto47::ChangeGameStatePacket{};
+    game_state_dirty_ = false;
     clear_remote_entities();
     remote_player_names_.clear();
     active_window_id_ = 0;
@@ -219,6 +221,9 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             stats_.joined = true;
             stats_.connected = true;
             suppress_stream_ = true;  // server now owns the terrain window
+            pending_game_state_.reason = 3;
+            pending_game_state_.value = static_cast<float>(ev.join.gamemode & 0x7F);
+            game_state_dirty_ = true;
             // Declare client settings (notably a small view distance so the
             // chunk burst fits the 16x16 ring). Safe to send right after Join.
             {
@@ -243,6 +248,9 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
 
         case proto47::SessionEventKind::respawn:
             respawn_pending_ = true;
+            pending_game_state_.reason = 3;
+            pending_game_state_.value = static_cast<float>(ev.respawn.gamemode & 0x7F);
+            game_state_dirty_ = true;
             break;
 
         case proto47::SessionEventKind::time_update:
@@ -289,6 +297,8 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
                 active_window_slots_ = 0;
             }
             break;
+        case proto47::SessionEventKind::change_game_state:
+            pending_game_state_ = ev.gameState; game_state_dirty_ = true; break;
 
         case proto47::SessionEventKind::player_pos_look:
             stats_.has_anchor = true;
@@ -603,6 +613,13 @@ bool RemoteClient::take_held_item_change(std::uint8_t* out) {
     if (!held_slot_dirty_) return false;
     held_slot_dirty_ = false;
     if (out) *out = pending_held_slot_;
+    return true;
+}
+
+bool RemoteClient::take_game_state(proto47::ChangeGameStatePacket* out) {
+    if (!game_state_dirty_) return false;
+    game_state_dirty_ = false;
+    if (out) *out = pending_game_state_;
     return true;
 }
 

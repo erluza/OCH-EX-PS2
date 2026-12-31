@@ -761,6 +761,15 @@ ReadResult<SetExperiencePacket> decode_set_experience(ByteReader& r) noexcept {
     return {pkt, WireError::ok};
 }
 
+ReadResult<ChangeGameStatePacket> decode_change_game_state(ByteReader& r) noexcept {
+    ChangeGameStatePacket pkt{};
+    const auto reason = r.read_u8(); if (!reason.ok()) return {pkt, reason.error};
+    const auto value = r.read_f32(); if (!value.ok()) return {pkt, value.error};
+    pkt.reason = reason.value;
+    pkt.value = value.value;
+    return {pkt, WireError::ok};
+}
+
 ReadResult<WindowItemsPacket> decode_window_items(ByteReader& r) noexcept {
     WindowItemsPacket pkt{};
     const auto wid = r.read_u8();
