@@ -1093,6 +1093,15 @@ ReadResult<AnimationPacket> decode_animation(ByteReader& r) noexcept {
     return {pkt, WireError::ok};
 }
 
+ReadResult<CollectItemPacket> decode_collect_item(ByteReader& r) noexcept {
+    CollectItemPacket pkt{};
+    const auto collected = r.read_varint(); if (!collected.ok()) return {pkt, collected.error};
+    const auto collector = r.read_varint(); if (!collector.ok()) return {pkt, collector.error};
+    pkt.collected_entity_id = collected.value;
+    pkt.collector_entity_id = collector.value;
+    return {pkt, WireError::ok};
+}
+
 ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept {
     EntityStatusPacket pkt{};
     const auto id = r.read_i32(); if (!id.ok()) return {pkt, id.error};

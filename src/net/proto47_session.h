@@ -52,6 +52,7 @@ enum class SessionEventKind : std::uint8_t {
     spawn_mob,
     entity_equipment,
     animation,
+    collect_item,
     entity_velocity,
     entity_teleport,
     entity_rel_move,
@@ -99,6 +100,7 @@ struct SessionEvent {
     SpawnMobPacket spawnMob{};
     EntityEquipmentPacket entityEquipment{};
     AnimationPacket animation{};
+    CollectItemPacket collectItem{};
     EntityVelocityPacket entityVelocity{};
     EntityTeleportPacket entityTeleport{};
     EntityRelMovePacket entityRelMove{};

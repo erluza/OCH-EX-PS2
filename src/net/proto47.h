@@ -345,6 +345,12 @@ struct EntityStatusPacket {
     std::uint8_t status{0};
 };
 
+// S0D Collect Item.
+struct CollectItemPacket {
+    std::int32_t collected_entity_id{0};
+    std::int32_t collector_entity_id{0};
+};
+
 // S13 Destroy Entities.
 struct DestroyEntitiesPacket {
     std::vector<std::int32_t> entity_ids;
@@ -432,6 +438,7 @@ ReadResult<EntityHeadLookPacket> decode_entity_head_look(ByteReader& r) noexcept
 ReadResult<DestroyEntitiesPacket> decode_destroy_entities(ByteReader& r) noexcept;
 ReadResult<EntityEquipmentPacket> decode_entity_equipment(ByteReader& r) noexcept;
 ReadResult<AnimationPacket> decode_animation(ByteReader& r) noexcept;
+ReadResult<CollectItemPacket> decode_collect_item(ByteReader& r) noexcept;
 ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept;
 ReadResult<PlayerListItemPacket> decode_player_list_item(ByteReader& r) noexcept;
 WireError decode_entity_metadata_skip(ByteReader& r) noexcept;

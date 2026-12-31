@@ -276,6 +276,12 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             handle_entity_equipment(ev.entityEquipment); break;
         case proto47::SessionEventKind::animation:
             handle_animation(ev.animation); break;
+        case proto47::SessionEventKind::collect_item: {
+            proto47::DestroyEntitiesPacket d;
+            d.entity_ids.push_back(ev.collectItem.collected_entity_id);
+            handle_destroy_entities(d);
+            break;
+        }
         case proto47::SessionEventKind::entity_velocity:
             handle_entity_velocity(ev.entityVelocity); break;
         case proto47::SessionEventKind::entity_teleport:

@@ -510,10 +510,11 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             SessionEvent ev; ev.kind = SessionEventKind::animation; ev.animation = a.value; push_event(std::move(ev));
             return SessionStatus::ok;
         }
-        case 0x0D: { // Collect Item (consume)
-            const auto collected = reader.read_varint(); if (!collected.ok()) return SessionStatus::protocol_error;
-            const auto collector = reader.read_varint(); if (!collector.ok()) return SessionStatus::protocol_error;
-            (void)collected; (void)collector; return SessionStatus::ok;
+        case 0x0D: { // Collect Item
+            const auto c = decode_collect_item(reader);
+            if (!c.ok()) { last_error_ = "bad collect item"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::collect_item; ev.collectItem = c.value; push_event(std::move(ev));
+            return SessionStatus::ok;
         }
         case 0x1A: { // Entity Status
             const auto s = decode_entity_status(reader);
