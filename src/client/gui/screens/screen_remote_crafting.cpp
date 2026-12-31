@@ -1,6 +1,7 @@
 #include "client/achievements.h"
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include "client/gui/screens/abstract_container_screen.h"
 #if defined(PLATFORM_3DS)
@@ -12,82 +13,144 @@
 #include "world/entity/local_player.h"
 
 extern Level g_level;
-bool g_remoteCraftOpen = false;
+bool g_remoteSimpleContainerOpen = false;
 
-enum { G_OUT, G_MAT, G_INV, G_USE };
+enum { G_C0, G_C1, G_C2, G_INV, G_USE };
+
+struct LayoutDef {
+    int containerSlots;
+    int ngrids;
+    float panelW, panelH;
+    const LceGrid* grids;
+};
 
 #if defined(PLATFORM_3DS)
-static const LceGrid kGrids[] = {
+static const LceGrid kCraft[] = {
     { 0,  1, 1, 236.0f,  68.0f, CTR_CELL, true },
     { 1,  3, 3,  68.0f,  40.0f, CTR_CELL, false },
     { 10, 9, 3, CTR_BAR_X, 132.0f, CTR_CELL, false },
     { 37, 9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false },
 };
+static const LceGrid kAnvil[] = {
+    { 0, 1, 1,  34.0f, 80.0f, CTR_CELL, true },
+    { 1, 1, 1, 122.0f, 80.0f, CTR_CELL, true },
+    { 2, 1, 1, 251.0f, 80.0f, CTR_CELL, true },
+    { 3, 9, 3, CTR_BAR_X, 132.0f, CTR_CELL, false },
+    { 30,9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false },
+};
+static const LceGrid kEnchant[] = {
+    { 0, 1, 1, 100.0f, 68.0f, CTR_CELL, true },
+    { 1, 1, 1, 136.0f, 68.0f, CTR_CELL, true },
+    { 2, 9, 3, CTR_BAR_X, 132.0f, CTR_CELL, false },
+    { 29,9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false },
+};
+static const LceGrid kBeacon[] = {
+    { 0, 1, 1, 160.0f, 68.0f, CTR_CELL, true },
+    { 1, 9, 3, CTR_BAR_X, 132.0f, CTR_CELL, false },
+    { 28,9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false },
+};
+static const LceGrid kVillager[] = {
+    { 0, 1, 1, 100.0f, 68.0f, CTR_CELL, true },
+    { 1, 1, 1, 136.0f, 68.0f, CTR_CELL, true },
+    { 2, 1, 1, 200.0f, 68.0f, CTR_CELL, true },
+    { 3, 9, 3, CTR_BAR_X, 132.0f, CTR_CELL, false },
+    { 30,9, 1, CTR_BAR_X, CTR_BAR_Y, CTR_CELL, false },
+};
 #else
-static const LceGrid kGrids[] = {
+static const LceGrid kCraft[] = {
     { 0,  1, 1, 169.0f,  51.0f, 36.0f, true  },
     { 1,  3, 3,  30.0f,  24.0f, 22.0f, false },
     { 10, 9, 3,  11.0f, 137.0f, 22.0f, false },
     { 37, 9, 1,  11.0f, 212.0f, 22.0f, false },
 };
-LARGE_GRIDS(kGridsLarge,
-    { 0,  1, 1, 122.0f, 30.0f, 26.0f, true },
-    { 1,  3, 3,  20.0f, 16.0f, 18.0f, false },
-    { 10, 9, 3,   7.0f, 83.0f, 18.0f, false },
-    { 37, 9, 1,   7.0f,141.0f, 18.0f, false });
+static const LceGrid kAnvil[] = {
+    { 0, 1, 1,  21.0f*22.0f/26.0f, 80.0f*22.0f/26.0f, 32.0f*22.0f/26.0f, true },
+    { 1, 1, 1, 104.0f*22.0f/26.0f, 80.0f*22.0f/26.0f, 32.0f*22.0f/26.0f, true },
+    { 2, 1, 1, 201.0f*22.0f/26.0f, 80.0f*22.0f/26.0f, 32.0f*22.0f/26.0f, true },
+    { 3, 9, 3,  11.0f, 137.0f, 22.0f, false },
+    { 30,9, 1,  11.0f, 212.0f, 22.0f, false },
+};
+static const LceGrid kEnchant[] = {
+    { 0, 1, 1,  60.0f, 60.0f, 36.0f, true },
+    { 1, 1, 1, 100.0f, 60.0f, 36.0f, true },
+    { 2, 9, 3,  11.0f, 137.0f, 22.0f, false },
+    { 29,9, 1,  11.0f, 212.0f, 22.0f, false },
+};
+static const LceGrid kBeacon[] = {
+    { 0, 1, 1,  96.0f, 70.0f, 36.0f, true },
+    { 1, 9, 3,  11.0f, 137.0f, 22.0f, false },
+    { 28,9, 1,  11.0f, 212.0f, 22.0f, false },
+};
+static const LceGrid kVillager[] = {
+    { 0, 1, 1,  50.0f, 60.0f, 36.0f, true },
+    { 1, 1, 1,  90.0f, 60.0f, 36.0f, true },
+    { 2, 1, 1, 150.0f, 60.0f, 36.0f, true },
+    { 3, 9, 3,  11.0f, 137.0f, 22.0f, false },
+    { 30,9, 1,  11.0f, 212.0f, 22.0f, false },
+};
 #endif
 
+enum RemoteKind { RK_NONE, RK_CRAFT, RK_ANVIL, RK_ENCHANT, RK_BEACON, RK_VILLAGER };
+static RemoteKind s_kind = RK_NONE;
 static bool s_remote = false;
 static std::uint8_t s_remote_window_id = 0;
-static ItemInstance s_remote_slots[10];
+static ItemInstance s_remote_slots[64];
+static int s_remote_slot_count = 0;
+static const char* s_title = "Container";
 
-struct LceRemoteCraftScreen : LceContainerScreen {
-    LceRemoteCraftScreen() : LceContainerScreen(220.0f, 245.0f, kGrids, 4, G_INV, G_USE, G_USE) { LARGE(176.0f, 166.0f, kGridsLarge); }
+static const LayoutDef* layoutFor(RemoteKind k) {
+    static const LayoutDef craft { 10, 4, 220.0f, 245.0f, kCraft };
+    static const LayoutDef anvil { 3,  5, 220.0f, 245.0f, kAnvil };
+    static const LayoutDef enchant{ 2,  4, 220.0f, 245.0f, kEnchant };
+    static const LayoutDef beacon{ 1,  3, 220.0f, 245.0f, kBeacon };
+    static const LayoutDef vill  { 3,  5, 220.0f, 245.0f, kVillager };
+    switch (k) {
+        case RK_CRAFT: return &craft;
+        case RK_ANVIL: return &anvil;
+        case RK_ENCHANT: return &enchant;
+        case RK_BEACON: return &beacon;
+        case RK_VILLAGER: return &vill;
+        default: return &craft;
+    }
+}
+
+struct LceRemoteSimpleScreen : LceContainerScreen {
+    const LayoutDef* def;
+    LceRemoteSimpleScreen(const LayoutDef* d)
+        : LceContainerScreen(d->panelW, d->panelH, d->grids, d->ngrids,
+                             d->ngrids - 2, d->ngrids - 1, d->ngrids - 1), def(d) {}
 
     void initMenu(ContainerMenu& m) {
-        m.count = 46;
+        m.count = def->containerSlots + 36;
         for (int i = 0; i < m.count; ++i) m.slots[i].setNull();
         m.carried.setNull();
     }
 
     void setClosed() {
-        g_remoteCraftOpen = false;
+        g_remoteSimpleContainerOpen = false;
         s_remote = false;
+        s_kind = RK_NONE;
         s_remote_window_id = 0;
-        for (int i = 0; i < 10; ++i) s_remote_slots[i].setNull();
+        s_remote_slot_count = 0;
+        for (int i = 0; i < 64; ++i) s_remote_slots[i].setNull();
     }
 
-    bool valid() { return s_remote && g_remoteCraftOpen; }
+    bool valid() { return s_remote && g_remoteSimpleContainerOpen; }
 
     int sectionInDirection(int g, Tap dir, int* tx, int* ty) {
+        // Simple linear navigation across grids.
         int ng = g;
-        switch (g) {
-            case G_OUT:
-                if (dir == TAP_LEFT) ng = G_MAT;
-                else if (dir == TAP_DOWN) ng = G_INV;
-                else if (dir == TAP_UP) ng = G_USE;
-                break;
-            case G_MAT:
-                if (dir == TAP_RIGHT) ng = G_OUT;
-                else if (dir == TAP_DOWN) ng = G_INV;
-                else if (dir == TAP_UP) ng = G_USE;
-                break;
-            case G_INV:
-                ng = (dir == TAP_DOWN) ? G_USE : (dir == TAP_UP) ? G_MAT : G_INV;
-                break;
-            case G_USE:
-                ng = (dir == TAP_UP) ? G_INV : (dir == TAP_DOWN) ? G_MAT : G_USE;
-                break;
-        }
-        if (ng == G_MAT && g == G_INV) *tx = (*tx < 3) ? 0 : (*tx < 6) ? 1 : 2;
-        if (ng == G_MAT && g == G_USE) *tx = (*tx < 3) ? 0 : (*tx < 6) ? 1 : 2;
+        const int last = def->ngrids - 1;
+        if (dir == TAP_DOWN) ng = (g >= last) ? 0 : g + 1;
+        else if (dir == TAP_UP) ng = (g <= 0) ? last : g - 1;
         updateSlotPosition(g, ng, dir, tx, ty, 0);
         return ng;
     }
 
     void loadOwn() {
         if (!s_remote) return;
-        for (int i = 0; i < 10 && i < menu.count; ++i) {
+        const int n = def->containerSlots;
+        for (int i = 0; i < n && i < menu.count && i < 64; ++i) {
             menu.slots[i] = s_remote_slots[i];
             if (menu.slots[i].isNull()) menu.slots[i].setNull();
         }
@@ -95,12 +158,12 @@ struct LceRemoteCraftScreen : LceContainerScreen {
     void writeOwn(int) {}
 
     void drawUnder(MenuState& s) {
-        drawTitle(s, "Crafting");
-        drawGridLabel(s, G_INV, "Inventory");
+        drawTitle(s, s_title);
+        drawGridLabel(s, def->ngrids - 2, "Inventory");
     }
 
     void remoteSetSlot(int slot, int blockId, int count, int damage) {
-        if (slot >= 0 && slot < 10) {
+        if (slot >= 0 && slot < 64) {
             if (blockId < 0 || count <= 0) s_remote_slots[slot].setNull();
             else s_remote_slots[slot] = ItemInstance(static_cast<short>(blockId), static_cast<short>(count), static_cast<short>(damage));
         }
@@ -110,30 +173,74 @@ struct LceRemoteCraftScreen : LceContainerScreen {
     }
 };
 
-static LceRemoteCraftScreen s_screen;
-Screen& lceRemoteCraftScreen() { return s_screen; }
+static LceRemoteSimpleScreen s_craft(layoutFor(RK_CRAFT));
+static LceRemoteSimpleScreen s_anvil(layoutFor(RK_ANVIL));
+static LceRemoteSimpleScreen s_enchant(layoutFor(RK_ENCHANT));
+static LceRemoteSimpleScreen s_beacon(layoutFor(RK_BEACON));
+static LceRemoteSimpleScreen s_villager(layoutFor(RK_VILLAGER));
 
-void lceRemoteCraftOpen(unsigned char windowId, const char* /*title*/) {
+static LceRemoteSimpleScreen& screenFor(RemoteKind k) {
+    switch (k) {
+        case RK_ANVIL: return s_anvil;
+        case RK_ENCHANT: return s_enchant;
+        case RK_BEACON: return s_beacon;
+        case RK_VILLAGER: return s_villager;
+        case RK_CRAFT:
+        default: return s_craft;
+    }
+}
+
+static void openKind(RemoteKind k, unsigned char windowId, const char* title) {
+    s_kind = k;
     s_remote = true;
     s_remote_window_id = windowId;
-    for (int i = 0; i < 10; ++i) s_remote_slots[i].setNull();
-    s_screen.openAsBlockScreen();
-    g_remoteCraftOpen = true;
+    const LayoutDef* def = layoutFor(k);
+    s_remote_slot_count = def->containerSlots;
+    s_title = title && title[0] ? title : (k == RK_ANVIL ? "Anvil" : k == RK_ENCHANT ? "Enchant" : k == RK_BEACON ? "Beacon" : k == RK_VILLAGER ? "Villager" : "Crafting");
+    for (int i = 0; i < 64; ++i) s_remote_slots[i].setNull();
+    screenFor(k).openAsBlockScreen();
+    g_remoteSimpleContainerOpen = true;
 }
 
+Screen& lceRemoteCraftScreen() { return s_craft; }
+bool g_remoteCraftOpen = false; // legacy symbol, unused by new path
+
+void lceRemoteCraftOpen(unsigned char windowId, const char* title) { g_remoteCraftOpen = false; openKind(RK_CRAFT, windowId, title); }
 void lceRemoteCraftClose(unsigned char windowId) {
     if (!s_remote || s_remote_window_id != windowId) return;
-    s_screen.removed();
-    s_remote = false;
-    s_remote_window_id = 0;
-    g_remoteCraftOpen = false;
+    screenFor(s_kind).removed();
+    g_remoteSimpleContainerOpen = false;
+    s_remote = false; s_kind = RK_NONE; s_remote_window_id = 0; s_remote_slot_count = 0;
 }
-
-bool lceRemoteCraftIsOpen() { return s_remote && g_remoteCraftOpen; }
+bool lceRemoteCraftIsOpen() { return s_remote && g_remoteSimpleContainerOpen && s_kind == RK_CRAFT; }
 unsigned char lceRemoteCraftWindowId() { return s_remote_window_id; }
-
-void lceRemoteCraftSetSlot(int slot, int blockId, int count, int damage) {
-    if (!s_remote || !g_remoteCraftOpen) return;
-    s_screen.remoteSetSlot(slot, blockId, count, damage);
-}
+void lceRemoteCraftSetSlot(int slot, int blockId, int count, int damage) { if (!s_remote || s_kind != RK_CRAFT) return; screenFor(s_kind).remoteSetSlot(slot, blockId, count, damage); }
 void lceRemoteCraftClearSlot(int slot) { lceRemoteCraftSetSlot(slot, -1, 0, 0); }
+
+void lceRemoteSimpleOpen(const char* type, unsigned char windowId, const char* title) {
+    RemoteKind k = RK_NONE;
+    if (!type) return;
+    if (type[0] == 'm') { // minecraft:*
+        const char* t = type;
+        if (std::strcmp(t, "minecraft:anvil") == 0) k = RK_ANVIL;
+        else if (std::strcmp(t, "minecraft:enchanting_table") == 0) k = RK_ENCHANT;
+        else if (std::strcmp(t, "minecraft:beacon") == 0) k = RK_BEACON;
+        else if (std::strcmp(t, "minecraft:villager") == 0) k = RK_VILLAGER;
+        else if (std::strcmp(t, "minecraft:crafting_table") == 0) k = RK_CRAFT;
+    }
+    if (k == RK_NONE) return;
+    openKind(k, windowId, title);
+}
+
+void lceRemoteSimpleClose(unsigned char windowId) {
+    if (!s_remote || s_remote_window_id != windowId) return;
+    screenFor(s_kind).removed();
+    g_remoteSimpleContainerOpen = false;
+    s_remote = false; s_kind = RK_NONE; s_remote_window_id = 0; s_remote_slot_count = 0;
+}
+bool lceRemoteSimpleIsOpen() { return s_remote && g_remoteSimpleContainerOpen && s_kind != RK_CRAFT; }
+bool lceRemoteSimpleAnyOpen() { return s_remote && g_remoteSimpleContainerOpen; }
+unsigned char lceRemoteSimpleWindowId() { return s_remote_window_id; }
+int lceRemoteSimpleContainerSlots() { return s_remote_slot_count; }
+void lceRemoteSimpleSetSlot(int slot, int blockId, int count, int damage) { if (!s_remote) return; screenFor(s_kind).remoteSetSlot(slot, blockId, count, damage); }
+void lceRemoteSimpleClearSlot(int slot) { lceRemoteSimpleSetSlot(slot, -1, 0, 0); }

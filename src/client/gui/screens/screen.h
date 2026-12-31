@@ -70,6 +70,14 @@ bool lceRemoteCraftIsOpen();
 unsigned char lceRemoteCraftWindowId();
 void lceRemoteCraftSetSlot(int slot, int blockId, int count, int damage);
 void lceRemoteCraftClearSlot(int slot);
+void lceRemoteSimpleOpen(const char* type, unsigned char windowId, const char* title);
+void lceRemoteSimpleClose(unsigned char windowId);
+bool lceRemoteSimpleIsOpen();
+bool lceRemoteSimpleAnyOpen();
+unsigned char lceRemoteSimpleWindowId();
+int lceRemoteSimpleContainerSlots();
+void lceRemoteSimpleSetSlot(int slot, int blockId, int count, int damage);
+void lceRemoteSimpleClearSlot(int slot);
 
 void lceBrewingOpenRemote(unsigned char windowId, const char* title);
 void lceBrewingRemoteClose(unsigned char windowId);
