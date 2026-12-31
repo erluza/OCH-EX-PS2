@@ -287,6 +287,13 @@ static void oskTextOut(MenuState& s, const unsigned short* typed) {
         case OSK_TARGET_RENAME:
         case OSK_TARGET_WORLD_NAME: fontBytesFromUtf16(typed, s.newWorldName, sizeof s.newWorldName); break;
         case OSK_TARGET_WORLD_SEED: fontBytesFromUtf16(typed, s.newWorldSeed, sizeof s.newWorldSeed); break;
+        case OSK_TARGET_SERVER:
+            fontBytesFromUtf16(typed, s.oskServerText, sizeof s.oskServerText);
+            break;
+        case OSK_TARGET_CHAT:
+            fontBytesFromUtf16(typed, text, sizeof text);
+            gameChatSubmit(text);
+            break;
     }
 }
 

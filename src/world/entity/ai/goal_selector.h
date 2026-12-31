@@ -14,6 +14,11 @@ public:
     void addGoal(int priority, Goal* goal, bool owned = true);
     void tick();
 
+    // Offsets the NEW_GOAL_RATE selection scan by a stable per-entity phase
+    // so a pen full of same-age mobs does not run every expensive goal scan
+    // on the same frame. Does not change how often running goals tick().
+    void setSelectionPhase(int phase);
+
 private:
     struct Entry {
         Goal* goal;
@@ -30,6 +35,7 @@ private:
     std::vector<Entry> goals;
     enum { NEW_GOAL_RATE = 3 };
     int tickCount = 0;
+    int phaseOffset = 0;
 };
 
 #endif

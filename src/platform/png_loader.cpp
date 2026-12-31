@@ -1,4 +1,5 @@
 #include "platform/png_loader.h"
+#include "platform/assets_pak.h"
 
 #include <png.h>
 #include <cstdio>
@@ -10,6 +11,7 @@ struct PngReader {
     png_structp png;
     png_infop   info;
     FILE*       fp;
+    unsigned char* memOwn; // owned fmemopen buffer (assets.pak reads), or null
 };
 
 char g_pngLastError[64] = "";
@@ -39,9 +41,21 @@ PngReader* pngOpen(const char* path, int* outW, int* outH) {
     return pngOpenAt(path, 0, outW, outH);
 }
 
-static PngReader* pngOpenFile(FILE* fp, int* outW, int* outH);
+static PngReader* pngOpenFile(FILE* fp, int* outW, int* outH, unsigned char* memOwn);
 
 PngReader* pngOpenAt(const char* path, unsigned int offset, int* outW, int* outH) {
+    // Whole-file loads (offset 0) come from assets.pak when it has the
+    // entry; loose files stay the fallback (texture/skin pack overrides
+    // resolve to loose paths that are not in the pak). Offset loads index
+    // into loose pack files and never consult the pak.
+    if (!offset) {
+        std::size_t size = 0;
+        if (unsigned char* buf = assetsPakReadAll(path, &size)) {
+            FILE* fp = fmemopen(buf, size, "rb");
+            if (fp) return pngOpenFile(fp, outW, outH, buf);
+            free(buf);
+        }
+    }
     FILE* fp = fopen(path, "rb");
 #ifdef __psp__
     if (!fp) {
@@ -71,30 +85,35 @@ PngReader* pngOpenAt(const char* path, unsigned int offset, int* outW, int* outH
     if (!fp) return 0;
 #endif
     if (offset && fseek(fp, (long)offset, SEEK_SET) != 0) { fclose(fp); return 0; }
-    return pngOpenFile(fp, outW, outH);
+    return pngOpenFile(fp, outW, outH, nullptr);
 }
 
 PngReader* pngOpenMem(const unsigned char* data, unsigned int size, int* outW, int* outH) {
     FILE* fp = fmemopen((void*)data, size, "rb");
     if (!fp) return 0;
-    return pngOpenFile(fp, outW, outH);
+    return pngOpenFile(fp, outW, outH, nullptr);
 }
 
 static png_voidp pngAlloc(png_structp, png_alloc_size_t n) { return operator new(n, std::nothrow); }
 static void pngFree(png_structp, png_voidp p) { operator delete(p); }
 
-static PngReader* pngOpenFile(FILE* fp, int* outW, int* outH) {
+static PngReader* pngOpenFile(FILE* fp, int* outW, int* outH, unsigned char* memOwn) {
+
+    auto fail = [&]() -> PngReader* {
+        fclose(fp);
+        free(memOwn);
+        return 0;
+    };
 
     g_pngLastError[0] = 0;
     png_structp png = png_create_read_struct_2(PNG_LIBPNG_VER_STRING, 0, pngErrorFn, pngWarnFn,
                                                0, pngAlloc, pngFree);
-    if (!png) { fclose(fp); return 0; }
+    if (!png) return fail();
     png_infop info = png_create_info_struct(png);
-    if (!info) { png_destroy_read_struct(&png, 0, 0); fclose(fp); return 0; }
+    if (!info) { png_destroy_read_struct(&png, 0, 0); return fail(); }
     if (setjmp(png_jmpbuf(png))) {
         png_destroy_read_struct(&png, &info, 0);
-        fclose(fp);
-        return 0;
+        return fail();
     }
 
     png_init_io(png, fp);
@@ -123,13 +142,12 @@ static PngReader* pngOpenFile(FILE* fp, int* outW, int* outH) {
 
     if (png_get_interlace_type(png, info) != PNG_INTERLACE_NONE) {
         png_destroy_read_struct(&png, &info, 0);
-        fclose(fp);
-        return 0;
+        return fail();
     }
 
     PngReader* r = (PngReader*)malloc(sizeof(PngReader));
-    if (!r) { png_destroy_read_struct(&png, &info, 0); fclose(fp); return 0; }
-    r->png = png; r->info = info; r->fp = fp;
+    if (!r) { png_destroy_read_struct(&png, &info, 0); return fail(); }
+    r->png = png; r->info = info; r->fp = fp; r->memOwn = memOwn;
     *outW = w;
     *outH = h;
     return r;
@@ -145,5 +163,6 @@ void pngClose(PngReader* r) {
     if (!r) return;
     png_destroy_read_struct(&r->png, &r->info, 0);
     fclose(r->fp);
+    free(r->memOwn);
     free(r);
 }

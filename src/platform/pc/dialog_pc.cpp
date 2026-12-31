@@ -183,16 +183,12 @@ bool pcKeyboardEvent(const SDL_Event& e) {
     return e.type == SDL_KEYUP;
 }
 
-#if defined(PLATFORM_ANDROID)
 char g_playerName[PLAYER_NAME_MAX + 1] = "Player";
 void playerNameSet(const char* name) {
-    while (*name == ' ') name++;
-    int n = 0;
-    for (; n < PLAYER_NAME_MAX && name[n] && name[n] != '\n' && name[n] != '\r'; n++) g_playerName[n] = name[n];
-    while (n > 0 && g_playerName[n - 1] == ' ') n--;
-    g_playerName[n] = 0;
-    if (!n) strcpy(g_playerName, "Player");
+    normalizePlayerName(g_playerName, sizeof(g_playerName), name);
 }
+
+#if defined(PLATFORM_ANDROID)
 void systemNickname(char* out, int cap) { snprintf(out, cap, "%s", g_playerName); }
 #else
 void systemNickname(char* out, int cap) {

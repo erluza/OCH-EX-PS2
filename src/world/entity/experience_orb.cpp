@@ -46,6 +46,39 @@ void ExperienceOrb::tick() {
     if (throwTime > 0) throwTime--;
     xo = x; yo = y; zo = z;
 
+    // Clumps-style merge of already-spawned orbs. Once the pickup delay is
+    // over, an orb with another orb inside the same 8-block radius used to
+    // follow the player folds its value into the nearest one and removes
+    // itself, so a mass kill collapses instead of leaving hundreds of
+    // entities ticking and rendering. Server side only. The 32767 cap and
+    // the age reset match spawnOne()/the short save field, so total XP is
+    // conserved and the survivor is not immediately despawned. Each orb
+    // performs at most one merge (it removes itself right after).
+    if (!level->isClientSide && throwTime == 0) {
+        static EntityList mates;
+        const float mergeRadius = 8.0f;
+        level->getEntitiesOfType(EntityTypes::IdExperienceOrb,
+                                 bb.grow(mergeRadius, mergeRadius, mergeRadius), mates);
+        ExperienceOrb* mate = 0;
+        float bestDistSqr = mergeRadius * mergeRadius;
+        for (size_t i = 0; i < mates.size(); i++) {
+            ExperienceOrb* o = (ExperienceOrb*)mates[i];
+            if (o == this || o->removed) continue;
+            const float dx = o->x - x, dy = o->y - y, dz = o->z - z;
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bestDistSqr && o->value + value <= 32767) {
+                bestDistSqr = d2;
+                mate = o;
+            }
+        }
+        if (mate) {
+            mate->value += value;
+            mate->age = 0;
+            remove();
+            return;
+        }
+    }
+
     yd -= 0.03f;
     if (isLavaId(worldBlock(level->w, Mth::floor(x), Mth::floor(y), Mth::floor(z)))) {
         yd = 0.2f;

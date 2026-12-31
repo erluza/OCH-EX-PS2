@@ -1,0 +1,941 @@
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <zlib.h>
+
+#include "net/block_interact.h"
+#include "net/block_remap.h"
+#include "net/chunk_data.h"
+#include "net/movement_math.h"
+#include "net/proto47.h"
+#include "net/proto47_session.h"
+#include "net/transport.h"
+#include "net/wire_codec.h"
+#include "platform/dialog.h"
+
+namespace {
+
+using namespace och::net;
+using namespace och::net::proto47;
+
+int g_failed = 0;
+
+void expect_true(bool cond, const char* msg) {
+    if (!cond) {
+        std::printf("FAIL: %s\n", msg);
+        ++g_failed;
+    }
+}
+
+void test_varint_and_varlong() {
+    using namespace och::net;
+    const std::int32_t samples[] = {
+        0, 1, 2, 127, 128, 255, 25565, 2097151,
+        std::numeric_limits<std::int32_t>::max(),
+        -1, -2147483648,
+    };
+
+    for (std::int32_t v : samples) {
+        ByteWriter w;
+        w.write_varint(v);
+        ByteReader r(w.data(), w.size());
+        const auto res = r.read_varint();
+        expect_true(res.ok() && res.value == v && r.at_end(), "varint round-trip");
+    }
+
+    const std::uint8_t too_long[] = {0x80, 0x80, 0x80, 0x80, 0x80, 0x01};
+    ByteReader bad_r(too_long, sizeof(too_long));
+    expect_true(bad_r.read_varint().error == WireError::varint_too_long, "varint too long");
+
+    const std::int64_t lsamples[] = {0LL, 127LL, 128LL, -1LL, std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::min()};
+    for (std::int64_t v : lsamples) {
+        ByteWriter w;
+        w.write_varlong(v);
+        ByteReader r(w.data(), w.size());
+        const auto res = r.read_varlong();
+        expect_true(res.ok() && res.value == v && r.at_end(), "varlong round-trip");
+    }
+}
+
+void test_primitives_and_pos() {
+    using namespace och::net;
+    ByteWriter w;
+    w.write_bool(true);
+    w.write_i8(-42);
+    w.write_u16(0xBEEFU);
+    w.write_i32(0x12345678);
+    w.write_i64(0x0102030405060708LL);
+    w.write_f32(3.5F);
+    w.write_f64(-12.25);
+    expect_true(w.write_string("OCH-EX") == WireError::ok, "write_string");
+    w.write_block_pos(BlockPos{-123, 64, 456});
+
+    ByteReader r(w.data(), w.size());
+    expect_true(r.read_bool().value == true, "bool");
+    expect_true(r.read_i8().value == -42, "i8");
+    expect_true(r.read_u16().value == 0xBEEFU, "u16");
+    expect_true(r.read_i32().value == 0x12345678, "i32");
+    expect_true(r.read_i64().value == 0x0102030405060708LL, "i64");
+    expect_true(std::fabs(r.read_f32().value - 3.5F) < 1e-6F, "f32");
+    expect_true(std::fabs(r.read_f64().value - (-12.25)) < 1e-9, "f64");
+    const auto s = r.read_string();
+    expect_true(s.ok() && s.value == "OCH-EX", "string");
+    const auto p = r.read_block_pos();
+    expect_true(p.ok() && p.value == (BlockPos{-123, 64, 456}), "block_pos");
+    expect_true(r.at_end(), "reader at end");
+}
+
+void test_block_remap() {
+    using namespace och::net;
+    expect_true(block_java18_to_och(1) == 1, "stone identity");
+    expect_true(block_java18_to_och(125) == 157, "125 -> 157");
+    expect_true(block_java18_to_och(126) == 158, "126 -> 158");
+    expect_true(block_java18_to_och(157) == 125, "157 -> 125");
+    expect_true(block_java18_to_och(158) == 126, "158 -> 126");
+    expect_true(block_java18_to_och(166) == 0, "barrier -> air");
+    expect_true(block_och_to_java18(244) == 59, "beetroot -> wheat");
+    expect_true(clamp_section_mask_128(0xFFFFU) == 0x00FFU, "clamp mask 128");
+    expect_true(y_in_och_bounds(0) && y_in_och_bounds(127) && !y_in_och_bounds(128) && !y_in_och_bounds(-1), "y bounds");
+
+    const auto dp_lower = remap_java18_block_state(175, 2);   // double tallgrass lower
+    const auto dp_fern = remap_java18_block_state(175, 3);    // large fern lower
+    const auto dp_upper = remap_java18_block_state(175, 10);  // upper half (8|2)
+    expect_true(dp_lower.id == 31 && dp_lower.metadata == 1, "double plant lower -> common tallgrass");
+    expect_true(dp_fern.id == 31 && dp_fern.metadata == 2, "double plant fern -> fern");
+    expect_true(dp_upper.id == 0 && dp_upper.metadata == 0, "double plant upper -> air");
+
+    std::vector<std::uint8_t> sec(4096U, 1U);
+    sec[10] = 125U;
+    sec[20] = 158U;
+    remap_chunk_section_java18_to_och(sec.data());
+    expect_true(sec[10] == 157U && sec[20] == 126U && sec[0] == 1U, "section remap");
+}
+
+void test_proto47_and_transport() {
+    using namespace och::net;
+    using namespace och::net::proto47;
+
+    const auto hs = encode_handshake({k_protocol_version, "127.0.0.1", 25565, ConnState::login});
+    const auto peek = peek_packet_frame(hs.data(), hs.size());
+    expect_true(peek.error == WireError::ok && peek.complete, "handshake frame peek");
+
+    ByteReader r(hs.data() + peek.header_bytes, peek.body_bytes);
+    expect_true(r.read_varint().value == 0x00, "handshake packet id");
+    expect_true(r.read_varint().value == 47, "handshake protocol 47");
+    expect_true(r.read_string().value == "127.0.0.1", "handshake host");
+    expect_true(r.read_u16().value == 25565U, "handshake port");
+    expect_true(r.read_varint().value == static_cast<std::int32_t>(ConnState::login), "handshake next_state");
+
+    const auto ls = encode_login_start("PS2Player");
+    const auto ls_peek = peek_packet_frame(ls.data(), ls.size());
+    ByteReader lsr(ls.data() + ls_peek.header_bytes, ls_peek.body_bytes);
+    expect_true(lsr.read_varint().value == 0x00, "login_start id");
+    expect_true(lsr.read_string().value == "PS2Player", "login_start user");
+
+    // Decode Block Change (id 125, meta 3 -> state_id (125<<4)|3)
+    ByteWriter bcw;
+    bcw.write_block_pos(BlockPos{10, 64, -20});
+    bcw.write_varint((125 << 4) | 3);
+    ByteReader bcr(bcw.data(), bcw.size());
+    const auto bc = decode_block_change(bcr);
+    expect_true(bc.ok() && bc.value.pos == (BlockPos{10, 64, -20}) && bc.value.block_id() == 125 && bc.value.metadata() == 3, "block_change decode");
+
+    // Chat truncates to 100 characters (not bytes), on UTF-8 boundaries.
+    const auto chat = encode_chat(std::string(150U, 'a'));
+    const auto chat_peek = peek_packet_frame(chat.data(), chat.size());
+    ByteReader chat_r(chat.data() + chat_peek.header_bytes, chat_peek.body_bytes);
+    (void)chat_r.read_varint();
+    const auto chat_msg = chat_r.read_string();
+    expect_true(chat_msg.ok() && chat_msg.value == std::string(100U, 'a'), "chat truncated to 100 chars");
+
+    std::string wide;
+    for (int i = 0; i < 60; ++i) wide += "\xC3\xA9"; // 60x 'e-acute', 120 bytes
+    const auto chat2 = encode_chat(wide);
+    const auto chat2_peek = peek_packet_frame(chat2.data(), chat2.size());
+    ByteReader chat2_r(chat2.data() + chat2_peek.header_bytes, chat2_peek.body_bytes);
+    (void)chat2_r.read_varint();
+    const auto chat2_msg = chat2_r.read_string();
+    expect_true(chat2_msg.ok() && chat2_msg.value == wide, "chat multibyte under char cap kept");
+
+    // 1.8 chat JSON -> plain text.
+    expect_true(chat_json_to_plain("{\"text\":\"hola\"}") == "hola", "chat json text");
+    expect_true(chat_json_to_plain(
+                    "{\"translate\":\"chat.type.text\",\"with\":[{\"text\":\"Steve\"},{\"text\":\"hi\"}]}") ==
+                    "<Steve> hi",
+                "chat json translate chat.type.text");
+    expect_true(chat_json_to_plain("{\"text\":\"\",\"extra\":[{\"text\":\"a\"},{\"text\":\"b\"}]}") == "ab",
+                "chat json extra");
+
+    // S06/S07/C16 codecs.
+    ByteWriter uh;
+    uh.write_f32(19.5F); uh.write_varint(18); uh.write_f32(4.0F);
+    ByteReader uhr(uh.data(), uh.size());
+    const auto uhv = decode_update_health(uhr);
+    expect_true(uhv.ok() && std::fabs(uhv.value.health - 19.5F) < 0.01F &&
+                uhv.value.food == 18 && std::fabs(uhv.value.saturation - 4.0F) < 0.01F,
+                "update health decode");
+
+    ByteWriter rs;
+    rs.write_i32(-1); rs.write_u8(2); rs.write_u8(0); (void)rs.write_string("default", 32U);
+    ByteReader rsr(rs.data(), rs.size());
+    const auto rsv = decode_respawn(rsr);
+    expect_true(rsv.ok() && rsv.value.dimension == -1 && rsv.value.gamemode == 0 &&
+                rsv.value.level_type == "default", "respawn decode");
+
+    const auto cs = encode_client_status({0});
+    const auto cs_peek = peek_packet_frame(cs.data(), cs.size());
+    ByteReader csr(cs.data() + cs_peek.header_bytes, cs_peek.body_bytes);
+    expect_true(csr.read_varint().value == static_cast<std::int32_t>(ServerboundId::play_client_status),
+                "client status id");
+    expect_true(csr.read_varint().value == 0, "client status action");
+
+    auto transport = create_default_transport();
+    expect_true(transport != nullptr && !transport->is_connected(), "default transport");
+}
+
+// ---------------------------------------------------------------------------
+// Proto47Session tests with an in-memory scripted transport (no sockets).
+// ---------------------------------------------------------------------------
+
+class ScriptedTransport : public och::net::ITransport {
+public:
+    NetStatus connect(std::string_view, std::uint16_t) override {
+        connected = true;
+        ++connects;
+        return connect_result;
+    }
+    void disconnect() noexcept override {
+        connected = false;
+        ++disconnects;
+    }
+    bool is_connected() const noexcept override { return connected; }
+    NetStatus send_all(const std::uint8_t* data, std::size_t size) override {
+        if (send_result != NetStatus::ok) return send_result;
+        sent.insert(sent.end(), data, data + size);
+        ++sends;
+        return NetStatus::ok;
+    }
+    RecvResult recv_some(std::uint8_t* dst, std::size_t max_bytes) override {
+        if (!connected) return {0U, NetStatus::disconnected};
+        if (in.empty()) return {0U, NetStatus::would_block};
+        const std::size_t n = in.size() < max_bytes ? in.size() : max_bytes;
+        std::memcpy(dst, in.data(), n);
+        in.erase(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(n));
+        return {n, NetStatus::ok};
+    }
+
+    bool connected = false;
+    int connects = 0;
+    int disconnects = 0;
+    int sends = 0;
+    NetStatus connect_result = NetStatus::ok;
+    NetStatus send_result = NetStatus::ok;
+    std::vector<std::uint8_t> in;
+    std::vector<std::uint8_t> sent;
+};
+
+namespace {
+
+using och::net::proto47::SessionConfig;
+using och::net::proto47::SessionEvent;
+using och::net::proto47::SessionEventKind;
+using och::net::proto47::SessionStatus;
+using och::net::proto47::Proto47Session;
+
+std::vector<SessionEvent> drain_events(Proto47Session& session) {
+    std::vector<SessionEvent> out;
+    SessionEvent ev;
+    while (session.pop_event(ev)) out.push_back(std::move(ev));
+    return out;
+}
+
+// Builds a complete uncompressed frame from an already-built payload.
+std::vector<std::uint8_t> make_frame(std::int32_t packet_id, const ByteWriter& payload) {
+    return frame_packet(packet_id, payload);
+}
+
+// Builds a complete compressed frame (S03 threshold already active) from a
+// raw packet body [VarInt id][payload].
+std::vector<std::uint8_t> make_compressed_frame(const std::vector<std::uint8_t>& body) {
+    uLong bound = ::compressBound(static_cast<uLong>(body.size()));
+    std::vector<std::uint8_t> compressed(static_cast<std::size_t>(bound));
+    uLongf dest_len = static_cast<uLongf>(bound);
+    const int z = ::compress2(compressed.data(), &dest_len, body.data(),
+                              static_cast<uLong>(body.size()), Z_DEFAULT_COMPRESSION);
+    expect_true(z == Z_OK, "test helper compress2");
+    compressed.resize(static_cast<std::size_t>(dest_len));
+
+    ByteWriter inner;
+    inner.write_varint(static_cast<std::int32_t>(body.size()));
+    inner.write_bytes(compressed.data(), compressed.size());
+
+    ByteWriter outer;
+    outer.write_varint(static_cast<std::int32_t>(inner.size()));
+    outer.write_bytes(inner.data(), inner.size());
+    return outer.buffer();
+}
+
+std::vector<std::uint8_t> packet_body(std::int32_t packet_id, const ByteWriter& payload) {
+    ByteWriter body(payload.size() + k_max_varint_bytes);
+    body.write_varint(packet_id);
+    body.write_bytes(payload.data(), payload.size());
+    return body.buffer();
+}
+
+// Parses the single frame currently in `bytes` and returns its packet id,
+// leaving a reader over the payload (after the id).
+ByteReader payload_reader(const std::vector<std::uint8_t>& bytes, std::int32_t& id_out) {
+    const FramePeekResult peek = peek_packet_frame(bytes.data(), bytes.size());
+    expect_true(peek.complete && peek.error == WireError::ok, "outbound frame complete");
+    ByteReader frame(bytes.data() + peek.header_bytes, peek.body_bytes);
+    id_out = frame.read_varint().value;
+    return ByteReader(bytes.data() + peek.header_bytes + frame.position(),
+                      peek.body_bytes - frame.position());
+}
+
+void test_session_login_keepalive_and_play_packets() {
+    auto* raw = new ScriptedTransport();
+    std::unique_ptr<ITransport> transport(raw);
+    Proto47Session session(std::move(transport));
+
+    SessionConfig cfg;
+    cfg.host = "127.0.0.1";
+    cfg.username = "Tester";
+    expect_true(session.connect(cfg) == SessionStatus::ok, "session connect");
+    expect_true(raw->connects == 1 && raw->sent.size() > 0, "handshake+login sent");
+    expect_true(session.state() == ConnState::login, "state=login after connect");
+
+    // Login Success -> play.
+    ByteWriter login;
+    login.write_string("00000000-0000-0000-0000-000000000001");
+    login.write_string("Tester");
+    raw->in = make_frame(0x02, login);
+    expect_true(session.poll() == SessionStatus::ok, "poll login success");
+    auto evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::login_success,
+                "one login_success event");
+    expect_true(session.state() == ConnState::play, "state=play after success");
+
+    // Join Game.
+    ByteWriter join;
+    join.write_i32(77);
+    join.write_u8(0);
+    join.write_i8(0);
+    join.write_u8(1);
+    join.write_u8(20);
+    join.write_string("default");
+    join.write_bool(false);
+    raw->in = make_frame(0x01, join);
+    session.poll();
+    evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::join_game
+                && evs[0].join.entity_id == 77, "join_game decoded");
+    expect_true(session.entity_id() == 77, "session entity id stored");
+
+    // Keep Alive -> event + automatic C00 reply with the same id.
+    raw->sent.clear();
+    ByteWriter keep;
+    keep.write_varint(123456);
+    raw->in = make_frame(0x00, keep);
+    expect_true(session.poll() == SessionStatus::ok, "poll keep alive");
+    evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::keep_alive
+                && evs[0].value == 123456, "keep_alive event id");
+    expect_true(raw->sent.size() > 0, "keep alive reply written");
+    std::int32_t reply_id = -1;
+    ByteReader reply = payload_reader(raw->sent, reply_id);
+    expect_true(reply_id == 0x00 && reply.read_varint().value == 123456,
+                "C00 keep alive echoes id");
+
+    // Chat + Spawn Position + Block Change coalesced in one poll.
+    ByteWriter chat;
+    chat.write_string("hola");
+    ByteWriter spawn;
+    spawn.write_block_pos(BlockPos{1, 64, -2});
+    ByteWriter block;
+    block.write_block_pos(BlockPos{10, 65, 11});
+    block.write_varint((5 << 4) | 0);
+    raw->in.clear();
+    const auto f_chat = make_frame(0x02, chat);
+    const auto f_spawn = make_frame(0x05, spawn);
+    const auto f_block = make_frame(0x23, block);
+    raw->in.insert(raw->in.end(), f_chat.begin(), f_chat.end());
+    raw->in.insert(raw->in.end(), f_spawn.begin(), f_spawn.end());
+    raw->in.insert(raw->in.end(), f_block.begin(), f_block.end());
+    session.poll();
+    evs = drain_events(session);
+    expect_true(evs.size() == 3, "three coalesced play events");
+    expect_true(evs[0].kind == SessionEventKind::chat && evs[0].text == "hola", "chat event");
+    expect_true(evs[1].kind == SessionEventKind::spawn_position
+                && evs[1].blockPos == (BlockPos{1, 64, -2}), "spawn pos event");
+    expect_true(evs[2].kind == SessionEventKind::block_change
+                && evs[2].block.block_id() == 5, "block change event");
+
+    // Unknown play packet is ignored but counted.
+    ByteWriter weird;
+    weird.write_i32(0xDEAD);
+    raw->in = make_frame(0x55, weird);
+    session.poll();
+    expect_true(session.unknown_packet_count() == 1, "unknown packet counted");
+    expect_true(drain_events(session).empty(), "unknown packet yields no event");
+}
+
+void test_session_fragmentation() {
+    auto* raw = new ScriptedTransport();
+    Proto47Session session{std::unique_ptr<ITransport>(raw)};
+    SessionConfig cfg;
+    cfg.username = "Frag";
+    session.connect(cfg);
+
+    // A large chat frame (>127 bytes -> 2-byte length varint) in play.
+    ByteWriter login;
+    login.write_string("u");
+    login.write_string("Frag");
+    raw->in = make_frame(0x02, login);
+    session.poll();
+    drain_events(session);
+
+    ByteWriter chat;
+    chat.write_string(std::string(200, 'x'));
+    const std::vector<std::uint8_t> frame = make_frame(0x02, chat);
+    expect_true(frame.size() > 128, "fragment test frame uses 2-byte length");
+
+    // First byte alone: truncated length varint, must wait without error.
+    raw->in.assign(frame.begin(), frame.begin() + 1);
+    expect_true(session.poll() == SessionStatus::ok, "truncated header waits");
+    expect_true(drain_events(session).empty(), "no event for partial header");
+
+    // A middle chunk: header complete but body incomplete.
+    raw->in.assign(frame.begin() + 1, frame.begin() + 6);
+    expect_true(session.poll() == SessionStatus::ok, "partial body waits");
+    expect_true(drain_events(session).empty(), "no event for partial body");
+
+    // Remainder completes the frame.
+    raw->in.assign(frame.begin() + 6, frame.end());
+    expect_true(session.poll() == SessionStatus::ok, "final fragment completes");
+    auto evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::chat
+                && evs[0].text == std::string(200, 'x'), "reassembled chat intact");
+}
+
+void test_session_compression() {
+    auto* raw = new ScriptedTransport();
+    Proto47Session session{std::unique_ptr<ITransport>(raw)};
+    SessionConfig cfg;
+    cfg.username = "Zlib";
+    session.connect(cfg);
+
+    // Protocol 47 order: S03 Set Compression comes BEFORE Login Success,
+    // and the S03 frame itself is still uncompressed.
+    ByteWriter comp;
+    comp.write_varint(16);
+    raw->in = make_frame(0x03, comp);
+    session.poll();
+    auto evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::set_compression
+                && evs[0].value == 16, "set compression event");
+    expect_true(session.compression_threshold() == 16, "threshold stored");
+
+    // Every later frame uses compression framing. Login Success is small,
+    // but the helper sends it as a real zlib frame, which must inflate.
+    ByteWriter login;
+    login.write_string("u2");
+    login.write_string("Zlib");
+    raw->in = make_compressed_frame(packet_body(0x02, login));
+    expect_true(session.poll() == SessionStatus::ok, "poll compressed login success");
+    evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::login_success,
+                "compressed login success decoded");
+    expect_true(session.state() == ConnState::play, "state=play after compressed login");
+
+    // Compressed S02 Chat (body larger than 16).
+    ByteWriter chat_payload;
+    chat_payload.write_string("compressed hello!!");  // 18 chars
+    const std::vector<std::uint8_t> body = packet_body(0x02, chat_payload);
+    expect_true(body.size() >= 16, "chat body crosses threshold");
+    raw->in = make_compressed_frame(body);
+    expect_true(session.poll() == SessionStatus::ok, "poll compressed chat");
+    evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::chat
+                && evs[0].text == "compressed hello!!", "compressed chat decoded");
+
+    // Outgoing small packet: compression framing with data length 0, then
+    // the raw packet id + payload.
+    raw->sent.clear();
+    expect_true(session.send_chat("hi") == SessionStatus::ok, "send small chat");
+    {
+        const FramePeekResult sp = peek_packet_frame(raw->sent.data(), raw->sent.size());
+        ByteReader small(raw->sent.data() + sp.header_bytes, sp.body_bytes);
+        expect_true(small.read_varint().value == 0, "small frame data length 0");
+        expect_true(small.read_varint().value == 0x01, "chat packet id");
+        expect_true(small.read_string().value == "hi", "small chat payload");
+        expect_true(small.at_end(), "small frame fully consumed");
+    }
+
+    // Outgoing large packet: real zlib stream that inflates back.
+    raw->sent.clear();
+    expect_true(session.send_chat(std::string(120, 'y')) == SessionStatus::ok,
+                "send large chat");
+    const FramePeekResult peek = peek_packet_frame(raw->sent.data(), raw->sent.size());
+    ByteReader outer(raw->sent.data() + peek.header_bytes, peek.body_bytes);
+    const std::int32_t out_data_len = outer.read_varint().value;
+    expect_true(out_data_len > 0, "large outgoing frame is compressed");
+    std::vector<std::uint8_t> inflated(static_cast<std::size_t>(out_data_len));
+    uLongf dest = static_cast<uLongf>(out_data_len);
+    const int z = ::uncompress(inflated.data(), &dest,
+                               raw->sent.data() + peek.header_bytes + outer.position(),
+                               static_cast<uLong>(peek.body_bytes - outer.position()));
+    expect_true(z == Z_OK && dest == static_cast<uLongf>(out_data_len), "outgoing inflate");
+    ByteReader back(inflated.data(), inflated.size());
+    expect_true(back.read_varint().value == 0x01, "inflated chat id");
+    // encode_chat truncates to the 100-character protocol cap.
+    expect_true(back.read_string().value == std::string(100, 'y'), "inflated chat text");
+}
+
+void test_session_disconnect_and_oversized() {
+    // Login Disconnect closes the session and reports the reason.
+    {
+        auto* raw = new ScriptedTransport();
+        Proto47Session session{std::unique_ptr<ITransport>(raw)};
+        SessionConfig cfg;
+        session.connect(cfg);
+
+        ByteWriter reason;
+        reason.write_string("{\"text\":\"nope\"}");
+        raw->in = make_frame(0x00, reason);
+        const SessionStatus st = session.poll();
+        expect_true(st == SessionStatus::closed, "login disconnect returns closed");
+        auto evs = drain_events(session);
+        expect_true(evs.size() == 1 && evs[0].kind == SessionEventKind::disconnected
+                    && evs[0].text.find("nope") != std::string::npos, "disconnect reason");
+        expect_true(session.state() == ConnState::closed && !raw->connected,
+                    "transport closed after disconnect");
+    }
+
+    // A declared frame larger than the cap is a protocol error, not a crash.
+    {
+        auto* raw = new ScriptedTransport();
+        Proto47Session session{std::unique_ptr<ITransport>(raw)};
+        SessionConfig cfg;
+        session.connect(cfg);
+
+        ByteWriter huge_len;
+        huge_len.write_varint(k_max_packet_bytes + 1U);
+        raw->in = huge_len.buffer();
+        const SessionStatus st = session.poll();
+        expect_true(st != SessionStatus::ok, "oversized frame rejected");
+        expect_true(session.state() == ConnState::closed, "session closed on bad frame");
+    }
+}
+
+// --- 1.8 chunk transcoder -------------------------------------------------
+
+namespace {
+
+using SectionStates = std::array<std::vector<std::uint16_t>, k_java_sections_wire>;
+
+// Sets one block state in a section using the 1.8 index (y<<8)|(z<<4)|x.
+void set_state(SectionStates& sec, int s, int ly, int lz, int lx,
+               std::uint8_t id, std::uint8_t meta) {
+    if (sec[s].empty()) sec[s].assign(k_java_section_blocks, 0);
+    sec[s][(ly << 8) | (lz << 4) | lx] =
+        static_cast<std::uint16_t>((static_cast<unsigned>(id) << 4) | (meta & 0xF));
+}
+
+// Serializes one 1.8 chunk-column body in the REAL grouped layout:
+// all LE-u16 block arrays, then all block-light, then all sky-light, then
+// biomes. `mask` decides which sections are present.
+std::vector<std::uint8_t> build_grouped_body(std::uint16_t mask, const SectionStates& sec,
+                                             bool sky, bool full,
+                                             const std::uint8_t* biomes256) {
+    std::vector<std::uint8_t> body;
+    const auto put16le = [&](std::uint16_t v) {
+        body.push_back(static_cast<std::uint8_t>(v & 0xFF));
+        body.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFF));
+    };
+
+    for (int s = 0; s < k_java_sections_wire; ++s) {
+        if (((mask >> s) & 1U) == 0U) continue;
+        for (int i = 0; i < k_java_section_blocks; ++i) {
+            const std::uint16_t st = sec[s].empty() ? 0 : sec[s][i];
+            put16le(st);
+        }
+    }
+    for (int s = 0; s < k_java_sections_wire; ++s)
+        if ((mask >> s) & 1U) body.insert(body.end(), k_java_nibble_bytes, 0);  // block light
+    if (sky)
+        for (int s = 0; s < k_java_sections_wire; ++s)
+            if ((mask >> s) & 1U) body.insert(body.end(), k_java_nibble_bytes, 0);  // sky light
+    if (full && biomes256 != nullptr)
+        body.insert(body.end(), biomes256, biomes256 + k_cd_biomes_size);
+    return body;
+}
+
+}  // namespace
+
+void test_chunk_decode() {
+    // Marker A (section 0): lx=1,lz=2,ly=3 -> bi=801 (odd y -> high nibble).
+    const int colA = (1 << 4) | 2;  // lx*16 + lz = 18
+    // Marker B (section 1, world y=16): lx=0,lz=0,ly=0.
+    const int colB = 0;
+    // Marker C (section 1, world y=26): lx=2,lz=1,ly=10 -> col=33.
+    const int colC = (2 << 4) | 1;
+
+    SectionStates sec{};
+    set_state(sec, 0, 3, 2, 1, 125, 5);   // 125 -> remapped 157, meta 5
+    set_state(sec, 1, 0, 0, 0, 1, 0);     // stone at y16
+    set_state(sec, 1, 10, 1, 2, 5, 2);    // planks id5 meta2 at y26
+    set_state(sec, 8, 0, 0, 0, 1, 0);     // above engine height: consumed, not stored
+
+    std::uint8_t biomes[k_cd_biomes_size]{};
+    biomes[5] = 3;
+
+    // --- S21 full ground-up chunk, mask bits 0,1,8 (0x0103) ---
+    const std::uint16_t mask = 0x0103;
+    std::vector<std::uint8_t> body = build_grouped_body(mask, sec, true, true, biomes);
+
+    ByteWriter w;
+    w.write_i32(7);
+    w.write_i32(-9);
+    w.write_bool(true);
+    w.write_u16(mask);
+    w.write_varint(static_cast<std::int32_t>(body.size()));
+    w.write_bytes(body.data(), body.size());
+
+    ChunkData cd;
+    expect_true(decode_map_chunk(w.data(), w.size(), cd, true) == ChunkDataError::ok,
+                "S21 grouped decode ok");
+    expect_true(cd.chunk_x == 7 && cd.chunk_z == -9, "S21 coords");
+    expect_true(cd.full_chunk && cd.sky_light, "S21 full + sky");
+    expect_true(cd.wire_mask == 0x0103 && cd.stored_mask == 0x0003,
+                "mask clamped to 8 sections");
+    expect_true(cd.has_biomes && cd.biomes[5] == 3, "S21 biomes (alignment across regions)");
+    expect_true(cd.blocks[colA * k_cd_column_blocks + 3] == 157, "A: id remapped 125->157");
+    expect_true(((cd.data[colA * k_cd_column_nibbles + (3 >> 1)] >> 4) & 0x0F) == 5,
+                "A: metadata high nibble");
+    expect_true(cd.blocks[colB * k_cd_column_blocks + 16] == 1, "B: section1 block at y16");
+    expect_true((cd.data[colB * k_cd_column_nibbles + (16 >> 1)] & 0x0F) == 0,
+                "B: metadata low nibble");
+    expect_true(cd.blocks[colC * k_cd_column_blocks + 26] == 5, "C: section1 block at y26");
+    expect_true((cd.data[colC * k_cd_column_nibbles + (26 >> 1)] & 0x0F) == 2,
+                "C: metadata low nibble");
+
+    // --- S21 partial (ground-up=false): no biomes, only section 0 ---
+    std::vector<std::uint8_t> partial_body =
+        build_grouped_body(0x0001, sec, true, false, nullptr);
+    ByteWriter w2;
+    w2.write_i32(0);
+    w2.write_i32(0);
+    w2.write_bool(false);
+    w2.write_u16(0x0001);
+    w2.write_varint(static_cast<std::int32_t>(partial_body.size()));
+    w2.write_bytes(partial_body.data(), partial_body.size());
+    ChunkData partial;
+    expect_true(decode_map_chunk(w2.data(), w2.size(), partial, true) == ChunkDataError::ok,
+                "S21 partial decode ok");
+    expect_true(!partial.full_chunk && !partial.has_biomes, "partial has no biomes");
+    expect_true(partial.blocks[colA * k_cd_column_blocks + 3] == 157, "partial block present");
+
+    // --- S26 Map Chunk Bulk: sky bool + count + metadata[] + raw bodies ---
+    // Two columns back-to-back, no per-column length prefix.
+    SectionStates sec2{};
+    set_state(sec2, 0, 0, 0, 0, 1, 0);  // column (-4,5) marker at y0
+    std::vector<std::uint8_t> body1 = build_grouped_body(0x0003, sec, true, true, biomes);
+    std::vector<std::uint8_t> body2 = build_grouped_body(0x0001, sec2, true, true, biomes);
+
+    ByteWriter b;
+    b.write_bool(true);
+    b.write_varint(2);
+    b.write_i32(1);
+    b.write_i32(2);
+    b.write_u16(0x0003);
+    b.write_i32(-4);
+    b.write_i32(5);
+    b.write_u16(0x0001);
+    b.write_bytes(body1.data(), body1.size());
+    b.write_bytes(body2.data(), body2.size());
+
+    std::vector<ChunkData> bulk;
+    expect_true(decode_map_chunk_bulk(b.data(), b.size(), bulk) == ChunkDataError::ok,
+                "S26 bulk decode ok");
+    expect_true(bulk.size() == 2, "two bulk columns");
+    if (bulk.size() == 2) {
+        expect_true(bulk[0].chunk_x == 1 && bulk[0].chunk_z == 2, "bulk[0] coords");
+        expect_true(bulk[0].full_chunk && bulk[0].has_biomes, "bulk[0] full + biomes");
+        expect_true(bulk[0].blocks[colA * k_cd_column_blocks + 3] == 157, "bulk[0] marker A");
+        expect_true(bulk[0].blocks[colC * k_cd_column_blocks + 26] == 5, "bulk[0] marker C");
+        expect_true(bulk[1].chunk_x == -4 && bulk[1].chunk_z == 5, "bulk[1] coords");
+        expect_true(bulk[1].blocks[0] == 1, "bulk[1] marker at y0");
+    }
+
+    // --- Truncated input is an error, never UB ---
+    ChunkData bad;
+    expect_true(decode_map_chunk(w.data(), 8, bad, true) == ChunkDataError::truncated,
+                "truncated chunk rejected");
+    // Full header but body cut before the declared section arrays.
+    expect_true(decode_map_chunk(w.data(), 12, bad, true) == ChunkDataError::truncated,
+                "short chunk body rejected");
+}
+
+void test_session_chunk_event() {
+    auto* raw = new ScriptedTransport();
+    Proto47Session session{std::unique_ptr<ITransport>(raw)};
+    SessionConfig cfg;
+    session.connect(cfg);
+
+    ByteWriter login;
+    login.write_string("u");
+    login.write_string("p");
+    raw->in = make_frame(0x02, login);
+    session.poll();
+    drain_events(session);
+
+    const std::vector<std::uint8_t> payload = {9, 8, 7, 6, 5};
+    ByteWriter chunk_payload;
+    chunk_payload.write_bytes(payload.data(), payload.size());
+    raw->in = make_frame(0x21, chunk_payload);
+    session.poll();
+
+    bool found = false;
+    const auto evs = drain_events(session);
+    for (const SessionEvent& e : evs) {
+        if (e.kind != SessionEventKind::chunk_data) continue;
+        found = true;
+        expect_true(e.value == 0x21, "chunk event id 0x21");
+        expect_true(e.raw == payload, "chunk event carries raw payload");
+    }
+    expect_true(found, "session emits chunk_data event");
+}
+
+void test_client_settings_movement() {
+    using namespace och::net;
+    using namespace och::net::proto47;
+
+    // C15 Client Settings default wire layout (exactly five fields).
+    const auto cs = encode_client_settings(ClientSettingsPacket{});
+    const auto pk = peek_packet_frame(cs.data(), cs.size());
+    expect_true(pk.error == WireError::ok && pk.complete, "C15 frame peek");
+    ByteReader r(cs.data() + pk.header_bytes, pk.body_bytes);
+    expect_true(r.read_varint().value == 0x15, "C15 packet id 0x15");
+    expect_true(r.read_string().value == "en_US", "C15 locale");
+    expect_true(r.read_i8().value == 6, "C15 view distance 6");
+    expect_true(r.read_i8().value == 0, "C15 chat mode 0");
+    expect_true(r.read_bool().value == true, "C15 chat colors");
+    expect_true(r.read_u8().value == 0x7F, "C15 skin mask 0x7f");
+    expect_true(r.at_end(), "C15 no trailing bytes");
+
+    ClientSettingsPacket custom;
+    custom.locale = "pt_BR";
+    custom.view_distance = 7;
+    custom.chat_mode = 2;
+    custom.chat_colors = false;
+    custom.displayed_skin_parts = 0x01;
+    const auto cs2 = encode_client_settings(custom);
+    const auto pk2 = peek_packet_frame(cs2.data(), cs2.size());
+    ByteReader r2(cs2.data() + pk2.header_bytes, pk2.body_bytes);
+    (void)r2.read_varint();
+    expect_true(r2.read_string().value == "pt_BR", "C15 custom locale");
+    expect_true(r2.read_i8().value == 7, "C15 custom view");
+    expect_true(r2.read_i8().value == 2, "C15 custom chat mode");
+    expect_true(r2.read_bool().value == false, "C15 custom colors");
+    expect_true(r2.read_u8().value == 0x01, "C15 custom mask");
+    expect_true(r2.at_end(), "C15 custom end");
+
+    // C06 Player Position & Look: feet doubles, float yaw/pitch, ground bool.
+    PlayerPosLookPacket m;
+    m.x = -247.5;
+    m.y = 84.0;
+    m.z = 129.5;
+    m.yaw = 12.5f;
+    m.pitch = -30.0f;
+    m.on_ground = true;
+    const auto c06 = encode_player_pos_look(m);
+    const auto pk6 = peek_packet_frame(c06.data(), c06.size());
+    expect_true(pk6.error == WireError::ok && pk6.complete, "C06 frame peek");
+    ByteReader r6(c06.data() + pk6.header_bytes, pk6.body_bytes);
+    expect_true(r6.read_varint().value == 0x06, "C06 packet id");
+    expect_true(r6.read_f64().value == -247.5, "C06 x");
+    expect_true(r6.read_f64().value == 84.0, "C06 y is feet");
+    expect_true(r6.read_f64().value == 129.5, "C06 z");
+    expect_true(std::fabs(r6.read_f32().value - 12.5f) < 1e-4f, "C06 yaw");
+    expect_true(std::fabs(r6.read_f32().value - (-30.0f)) < 1e-4f, "C06 pitch");
+    expect_true(r6.read_bool().value == true, "C06 on ground");
+    expect_true(r6.at_end(), "C06 end");
+
+    // Pitch sign: engine +up <-> protocol +down.
+    expect_true(engine_pitch_to_proto(30.0f) == -30.0f, "pitch engine->proto");
+    expect_true(proto_pitch_to_engine(-45.0f) == 45.0f, "pitch proto->engine");
+
+    // Absolute S08 ignores flags; protocol pitch converts to engine sign.
+    MotionPose cur{1.0, 64.0, 1.0, 10.0f, 5.0f};
+    MotionPose abs = resolve_teleport(10.5, 80.0, -20.25, 90.0f, -15.0f, 0, cur);
+    expect_true(abs.x == 10.5 && abs.y == 80.0 && abs.z == -20.25,
+                "tp absolute xyz");
+    expect_true(abs.yaw == 90.0f, "tp absolute yaw");
+    expect_true(abs.pitch == 15.0f, "tp absolute pitch -> engine");
+
+    // Relative flags add to the current pose; relative pitch delta is applied
+    // in protocol space (current engine 5 -> proto -5; -10 -> -15 -> eng +15).
+    MotionPose rel = resolve_teleport(
+        2.0, 1.0, -3.0, 90.0f, -10.0f,
+        TP_FLAG_REL_X | TP_FLAG_REL_Y | TP_FLAG_REL_Z | TP_FLAG_REL_YAW |
+            TP_FLAG_REL_PITCH,
+        cur);
+    expect_true(rel.x == 3.0 && rel.y == 65.0 && rel.z == -2.0,
+                "tp relative xyz");
+    expect_true(rel.yaw == 100.0f, "tp relative yaw");
+    expect_true(std::fabs(rel.pitch - 15.0f) < 1e-5f, "tp relative pitch");
+}
+
+void test_block_interaction() {
+    using namespace och::net;
+    using namespace och::net::proto47;
+
+    // Engine F_* (LEFT,RIGHT,DOWN,TOP,BACK,FORWARD) -> protocol face order.
+    expect_true(engine_face_to_proto(2) == 0, "face DOWN -> 0");
+    expect_true(engine_face_to_proto(3) == 1, "face TOP -> 1");
+    expect_true(engine_face_to_proto(4) == 2, "face BACK(-Z) -> NORTH 2");
+    expect_true(engine_face_to_proto(5) == 3, "face FORWARD(+Z) -> SOUTH 3");
+    expect_true(engine_face_to_proto(0) == 4, "face LEFT(-X) -> WEST 4");
+    expect_true(engine_face_to_proto(1) == 5, "face RIGHT(+X) -> EAST 5");
+    expect_true(engine_face_to_proto(99) == 0, "face out of range clamps");
+
+    expect_true(cursor_to_proto(0.5f) == 8, "cursor mid -> 8");
+    expect_true(cursor_to_proto(0.0f) == 0, "cursor min -> 0");
+    expect_true(cursor_to_proto(1.0f) == 15, "cursor max -> 15");
+    expect_true(cursor_to_proto(-2.0f) == 0, "cursor below clamps");
+    expect_true(cursor_to_proto(9.0f) == 15, "cursor above clamps");
+
+    // C07 Player Digging: VarInt status, packed position, u8 face.
+    PlayerDiggingPacket dig;
+    dig.status = DigStatus::finished_destroy;  // ordinal 2
+    dig.pos = BlockPos{10, 65, -20};
+    dig.face = 2;  // NORTH
+    const auto c07 = encode_player_digging(dig);
+    const auto pk7 = peek_packet_frame(c07.data(), c07.size());
+    expect_true(pk7.error == WireError::ok && pk7.complete, "C07 frame");
+    ByteReader r7(c07.data() + pk7.header_bytes, pk7.body_bytes);
+    expect_true(r7.read_varint().value == 0x07, "C07 packet id");
+    expect_true(r7.read_varint().value == 2, "C07 status finished");
+    const auto dp = r7.read_block_pos();
+    expect_true(dp.ok() && dp.value == (BlockPos{10, 65, -20}), "C07 pos");
+    expect_true(r7.read_u8().value == 2, "C07 face");
+    expect_true(r7.at_end(), "C07 no trailing bytes");
+
+    PlayerDiggingPacket dig0;
+    dig0.status = DigStatus::started_destroy;  // ordinal 0
+    const auto c07b = encode_player_digging(dig0);
+    const auto pk7b = peek_packet_frame(c07b.data(), c07b.size());
+    ByteReader r7b(c07b.data() + pk7b.header_bytes, pk7b.body_bytes);
+    (void)r7b.read_varint();
+    expect_true(r7b.read_varint().value == 0, "C07 started ordinal 0");
+
+    // C08 Block Placement with a simple held block Slot.
+    BlockPlacementPacket place;
+    place.pos = BlockPos{11, 64, -20};
+    place.face = 1;  // UP
+    place.held.block_id = 1;
+    place.held.count = 3;
+    place.held.damage = 0;
+    place.cursor_x = 8;
+    place.cursor_y = 0;
+    place.cursor_z = 8;
+    const auto c08 = encode_block_placement(place);
+    const auto pk8 = peek_packet_frame(c08.data(), c08.size());
+    expect_true(pk8.error == WireError::ok && pk8.complete, "C08 frame");
+    ByteReader r8(c08.data() + pk8.header_bytes, pk8.body_bytes);
+    expect_true(r8.read_varint().value == 0x08, "C08 packet id");
+    const auto pp = r8.read_block_pos();
+    expect_true(pp.ok() && pp.value == (BlockPos{11, 64, -20}), "C08 pos");
+    expect_true(r8.read_u8().value == 1, "C08 face");
+    expect_true(r8.read_i16().value == 1, "C08 slot id");
+    expect_true(r8.read_u8().value == 3, "C08 slot count");
+    expect_true(r8.read_i16().value == 0, "C08 slot damage");
+    expect_true(r8.read_u8().value == 0, "C08 slot NBT end");
+    expect_true(r8.read_u8().value == 8, "C08 cursor x");
+    expect_true(r8.read_u8().value == 0, "C08 cursor y");
+    expect_true(r8.read_u8().value == 8, "C08 cursor z");
+    expect_true(r8.at_end(), "C08 no trailing bytes");
+
+    // Empty hand encodes just i16 -1 before the three cursor bytes.
+    BlockPlacementPacket empty;
+    empty.pos = BlockPos{0, 64, 0};
+    empty.held = SlotData{};
+    const auto c08e = encode_block_placement(empty);
+    const auto pk8e = peek_packet_frame(c08e.data(), c08e.size());
+    ByteReader r8e(c08e.data() + pk8e.header_bytes, pk8e.body_bytes);
+    (void)r8e.read_varint();
+    (void)r8e.read_block_pos();
+    (void)r8e.read_u8();
+    expect_true(r8e.read_i16().value == -1, "C08 empty slot id -1");
+    expect_true(r8e.read_u8().value == 0, "C08 empty cursor x");
+    expect_true(r8e.read_u8().value == 0, "C08 empty cursor y");
+    expect_true(r8e.read_u8().value == 0, "C08 empty cursor z");
+    expect_true(r8e.at_end(), "C08 empty end");
+}
+
+void test_player_name_normalization() {
+    char name[PLAYER_NAME_MAX + 1];
+
+    normalizePlayerName(name, sizeof(name), "Ramiro");
+    expect_true(std::strcmp(name, "Ramiro") == 0, "name keeps valid chars");
+
+    normalizePlayerName(name, sizeof(name), "  Ramiro R!  ");
+    expect_true(std::strcmp(name, "Ramiro_R_") == 0,
+                "name trims edges and replaces space/punctuation");
+
+    normalizePlayerName(name, sizeof(name), "abc-def");
+    expect_true(std::strcmp(name, "abc_def") == 0, "dash becomes underscore");
+
+    normalizePlayerName(name, sizeof(name), "abcdefghijklmnopqrstuvwxyz");
+    expect_true(std::strlen(name) == PLAYER_NAME_MAX &&
+                    std::strcmp(name, "abcdefghijklmnop") == 0,
+                "name truncates to 16 chars");
+
+    normalizePlayerName(name, sizeof(name), "???");
+    expect_true(std::strcmp(name, "___") == 0, "ASCII punctuation is replaced");
+
+    normalizePlayerName(name, sizeof(name), "");
+    expect_true(std::strcmp(name, "Player") == 0, "empty name falls back");
+
+    normalizePlayerName(name, sizeof(name), nullptr);
+    expect_true(std::strcmp(name, "Player") == 0, "null name falls back");
+
+    // UTF-8 accented bytes are unsupported by the engine's font encoding and
+    // are skipped, leaving the ASCII prefix.
+    normalizePlayerName(name, sizeof(name), "Jos\u00e9");
+    expect_true(std::strcmp(name, "Jos") == 0, "non-ASCII bytes are skipped");
+}
+
+}  // namespace
+
+}  // namespace
+
+int main() {
+    test_varint_and_varlong();
+    test_primitives_and_pos();
+    test_block_remap();
+    test_proto47_and_transport();
+    test_session_login_keepalive_and_play_packets();
+    test_session_fragmentation();
+    test_session_compression();
+    test_session_disconnect_and_oversized();
+    test_chunk_decode();
+    test_session_chunk_event();
+    test_client_settings_movement();
+    test_block_interaction();
+    test_player_name_normalization();
+    if (g_failed == 0) {
+        std::printf("ALL NET UNIT TESTS PASSED\n");
+        return 0;
+    }
+    std::printf("%d TEST(S) FAILED\n", g_failed);
+    return 1;
+}

@@ -38,3 +38,49 @@ void systemNickname(char* out, int cap);
 enum { PLAYER_NAME_MAX = 16 };
 extern char g_playerName[PLAYER_NAME_MAX + 1];
 void playerNameSet(const char* name);
+
+// Offline Protocol-47 profile names use [A-Za-z0-9_] and at most 16 chars.
+// The engine's font encoding is ASCII-compatible for this range; unsupported
+// bytes are dropped and other ASCII punctuation/spaces become underscores.
+// Always writes a NUL-terminated non-empty fallback ("Player").
+inline void normalizePlayerName(char* out, int out_cap, const char* name) {
+    if (out == 0 || out_cap <= 0) return;
+    out[0] = '\0';
+
+    int n = 0;
+    if (name != 0) {
+        while (*name == ' ' || *name == '\t' || *name == '\r' || *name == '\n')
+            ++name;
+        const char* end = name;
+        while (*end) ++end;
+        while (end > name &&
+               (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' ||
+                end[-1] == '\n'))
+            --end;
+
+        for (const char* p = name; p < end && n < out_cap - 1; ++p) {
+            const unsigned char c = static_cast<unsigned char>(*p);
+            const bool allowed =
+                (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9') || c == '_';
+            if (allowed) {
+                out[n++] = static_cast<char>(c);
+            } else if (c < 0x80) {
+                out[n++] = '_';
+            }
+            // Non-ASCII font bytes cannot be represented safely in the 1.8
+            // login string; skip them rather than emitting several '_' bytes.
+        }
+    }
+    out[n] = '\0';
+
+    if (n == 0) {
+        const char* fallback = "Player";
+        int i = 0;
+        while (fallback[i] && i < out_cap - 1) {
+            out[i] = fallback[i];
+            ++i;
+        }
+        out[i] = '\0';
+    }
+}

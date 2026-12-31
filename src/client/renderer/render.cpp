@@ -1569,7 +1569,23 @@ static void renderSelectionOutline(float ex, float ey, float ez) {
     g_renderer.StateSetTextureEnable(true);
 }
 
-bool gameProgressScreenUp() { return g_saveRequested || !g_worldBuilt; }
+bool gameProgressScreenUp() {
+    // Before the first server teleport the local player has no safe position;
+    // keep the simulation paused even though the empty remote World is built.
+    return g_saveRequested || !g_worldBuilt || g_remoteAwaitingSpawn;
+}
+
+void gameLoadStateReset() {
+    // Cancel/quit can leave the asynchronous load state machine mid-stage;
+    // reset it so the next world starts from GS_SHOW instead of consuming a
+    // stale "terrain thread done" or meshing state.
+    g_genStage = GS_IDLE;
+    g_worldAllocFailed = false;
+    g_terrainThreadDone = false;
+    g_terrainProgress = 0;
+    g_genPhase = 0;
+    s_worldIsNew = true;
+}
 
 static bool        s_settling = false;
 extern bool        g_worldSettling;
@@ -1613,6 +1629,24 @@ void gameRender(MenuState& s) {
 
         }
     }
+    // Remote sessions are never written to single-player saves. Consume the
+    // save request immediately; "Save and Quit" still returns to the menu.
+    if (g_worldBuilt && g_saveRequested && g_remoteWorld) {
+        g_saveRequested = false;
+        g_saveIsAuto = false;
+        g_terrainProgress = 0;
+        extern MiningState g_mining;
+        g_mining.active = false;
+        g_mining.progress = 0.0f;
+        if (g_quitAfterSave) {
+            g_quitAfterSave = false;
+            quitToMenuNoSave(s);
+        } else {
+            hudChatMessage("Multiplayer session is not saved locally.");
+        }
+        return;
+    }
+
     if (g_worldBuilt && g_saveRequested && !g_photoPending) {
         static int saveStage = 0;
         struct SaveArgs { World* w; long long seed; int gamemode; char dir[320]; char name[64]; bool commit; };
@@ -1765,6 +1799,42 @@ void gameRender(MenuState& s) {
             if (!g_haveXpOrb)
                 g_haveXpOrb = loadTex(&g_xpOrbTex, "data/images/item/xporb.png");
 
+            // Direct Multiplayer join: allocate only the in-memory chunk ring
+            // and player. The Protocol-47 controller supplies all terrain;
+            // there is deliberately no local generator, LevelStorage save or
+            // world-list entry on this path.
+            if (g_remoteWorld) {
+                dimensionApply(DIM_OVERWORLD);
+                gameOptionsActivate(HOST_OPTIONS_DEFAULT, GAME_RULES_DEFAULT, nullptr);
+                playerSpawnEnsure();
+                LevelStorage::setActiveWorld("", 0, 0, "Multiplayer",
+                                             WORLD_TYPE_OLD, false, false);
+
+                if (!worldAllocArrays(&g_world)) {
+                    g_worldAllocFailed = true;
+                    g_terrainThreadDone = true;
+                    g_genStage = GS_TERRAIN_WAIT;
+                    drawGeneratingScreen(s, 0, "Connecting to server...", "Multiplayer");
+                    return;
+                }
+
+                nearPatchReserve();
+                // Remote chunks are relit by chunk_writer via
+                // worldInitChunkLight(); enable the normal dynamic light path
+                // used by inbound block changes.
+                g_world.lightReady = true;
+                worldUpdateSkyDarken(&g_world);
+                g_loadedFromDisk = false;
+                g_genPhase = 0;
+                g_terrainProgress = 0;
+                g_worldAllocFailed = false;
+                g_terrainThreadDone = true;
+                s_worldIsNew = false;
+                g_genStage = GS_TERRAIN_WAIT;
+                drawGeneratingScreen(s, 0, "Connecting to server...", "Multiplayer");
+                return;
+            }
+
             bool sel = (s.worldSelected >= 0 && s.worldSelected < s.worlds.count);
             long long seedVal = sel ? s.worlds.seeds[s.worldSelected] : 0;
 
@@ -1886,13 +1956,23 @@ void gameRender(MenuState& s) {
             }
 #endif
 
-            const char* status = !s_worldIsNew ? "Loading spawn area"
+            const char* status = g_remoteWorld ? "Connecting to server..."
+                               : !s_worldIsNew ? "Loading spawn area"
                                : g_genPhase == 2 ? "Finding Seed for the World Generator"
                                : (g_genPhase == 1 ? "Finalizing..." : "Generating spawn area");
 
-            drawGeneratingScreen(s, g_genPhase == 2 ? g_terrainProgress : g_terrainProgress * 90 / 100, status,
-                                 g_dimHopEntry ? hopTitle() : "Initializing server");
+            drawGeneratingScreen(s, g_remoteWorld ? 0
+                                                  : (g_genPhase == 2 ? g_terrainProgress
+                                                                     : g_terrainProgress * 90 / 100),
+                                 status, g_dimHopEntry ? hopTitle() : "Initializing server");
             if (g_terrainThreadDone && g_worldAllocFailed) {
+                if (g_remoteWorld) {
+                    profLoadMark("REMOTE BOOTSTRAP FAILED: back to menu");
+                    g_worldAllocFailed = false;
+                    g_genStage = GS_IDLE;
+                    quitToMenuNoSave(s);
+                    return;
+                }
 
                 profLoadMark("FAILED: out of memory, back to the world list");
                 g_worldAllocFailed = false;
@@ -1927,6 +2007,31 @@ void gameRender(MenuState& s) {
             return;
         }
         if (g_genStage == GS_MESHING) {
+            // Remote terrain has no local mesh build pass: chunk_writer marks
+            // sections dirty and worldRebuildStep builds them around the player.
+            // Finish the minimal player/game-mode bootstrap and freeze ticks
+            // until the server's first S08 establishes the real spawn.
+            if (g_remoteWorld) {
+                chunkMeshWorkerStart();
+                particlesReset();
+                gameModeInit(0);
+
+                if (g_level.player) {
+                    g_level.setSpawnPos(0, 96, 0);
+                    g_level.player->x = 0.5f;
+                    g_level.player->z = 0.5f;
+                    playerSpawnAt(96.0f + PLAYER_EYE);
+                    Player::enableAllPlayerPrivileges(g_level.player->m_uiGamePrivileges, true);
+                    g_level.player->setPlayerGamePrivilege(Player::ePlayerGamePrivilege_HOST, 1);
+                }
+
+                itemHandSnapEquip();
+                { extern int g_autosaveTick; g_autosaveTick = 0; }
+                g_worldBuilt = true;
+                g_genStage = GS_IDLE;
+                g_remoteAwaitingSpawn = true;
+                return;
+            }
 
             const int total = g_world.slotN * g_world.slotN;
             int done = worldBuildMeshesStep(&g_world, MESH_CHUNKS_PER_FRAME);

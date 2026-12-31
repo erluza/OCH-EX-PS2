@@ -78,6 +78,10 @@ static void saveChunks(World* w, bool onlyDirty) {
         LevelChunk* c = &w->slots[i];
         if (!c->resident) continue;
 
+        // Multiplayer server terrain exists only in memory; never write it into
+        // a single-player region file, even on a full save-all.
+        if (c->remoteTransient) continue;
+
         if (worldSlotBusy(c)) continue;
         if (onlyDirty && !chunkStorageNeedsWrite(w, c)) continue;
         if (!chunkStorageSave(w, c->x, c->z)) {

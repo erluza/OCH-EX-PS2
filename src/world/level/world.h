@@ -92,6 +92,11 @@ struct LevelChunk {
 
     bool unsaved;
 
+    // Multiplayer client-sync: chunk came from a remote Java server and must
+    // never be written into a local save (even by a full save-all). Cleared when
+    // the ring slot is recycled for locally generated/loaded terrain.
+    bool remoteTransient;
+
     bool terrainPopulated;
 
     volatile bool generating;
@@ -237,7 +242,8 @@ static inline void worldSlotsReset(World* w) {
     for (int i = 0; i < w->slotN * w->slotN; i++) {
         LevelChunk* c = &w->slots[i];
         c->x = c->z = 0;
-        c->resident = false; c->unsaved = false; c->terrainPopulated = false;
+        c->resident = false; c->unsaved = false; c->remoteTransient = false;
+        c->terrainPopulated = false;
         c->generating = false; c->stage = 0;
     }
 }

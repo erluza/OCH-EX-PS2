@@ -1,0 +1,495 @@
+#include "net/client_sync.h"
+
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <utility>
+
+#include "net/block_interact.h"
+#include "net/chunk_writer.h"
+#include "platform/dialog.h"
+#include "platform/time.h"
+#include "world/level/world.h"
+
+namespace och::net {
+
+namespace {
+
+// C06 movement reports are capped to ~20 Hz (one per Java game tick). The
+// render loop may run faster (or produce several ticks per frame); time-based
+// throttling keeps the rate consistent across PC/PS2/3DS/... .
+constexpr unsigned long long kMoveIntervalUs = 50000ULL;
+
+
+// "host:port" / "[ipv6]:port" / "host" -> host + port.
+void parse_connect_env(const char* value, std::string* host, std::uint16_t* port) {
+    if (value == nullptr || *value == '\0') return;
+    std::string v(value);
+
+    // Strip a possible [host]:port bracket form minimally.
+    if (!v.empty() && v.front() == '[') {
+        const std::size_t close = v.find(']');
+        if (close != std::string::npos) {
+            *host = v.substr(1, close - 1);
+            if (close + 1 < v.size() && v[close + 1] == ':')
+                *port = static_cast<std::uint16_t>(std::atoi(v.c_str() + close + 2));
+            return;
+        }
+    }
+
+    const std::size_t colon = v.rfind(':');
+    if (colon == std::string::npos) {
+        *host = v;
+        return;
+    }
+    *host = v.substr(0, colon);
+    const int p = std::atoi(v.c_str() + colon + 1);
+    if (p > 0 && p < 65536) *port = static_cast<std::uint16_t>(p);
+}
+
+// Login name precedence:
+//   1. OCH_NET_USER (headless/dev override),
+//   2. an explicit RemoteClientConfig::username (tests/harnesses),
+//   3. the engine profile edited in the UI (g_playerName),
+//   4. the historical OCHPlayer fallback.
+// Every source is normalised to the offline 1.8 profile alphabet.
+std::string resolve_login_username(const RemoteClientConfig& config) {
+    char clean[PLAYER_NAME_MAX + 1];
+
+    const char* env_user = std::getenv("OCH_NET_USER");
+    if (env_user != nullptr && env_user[0] != '\0') {
+        normalizePlayerName(clean, sizeof(clean), env_user);
+        return std::string(clean);
+    }
+
+    if (!config.username.empty()) {
+        normalizePlayerName(clean, sizeof(clean), config.username.c_str());
+        return std::string(clean);
+    }
+
+    normalizePlayerName(clean, sizeof(clean), g_playerName);
+    if (clean[0] != '\0') return std::string(clean);
+    return std::string("OCHPlayer");
+}
+
+}  // namespace
+
+RemoteClient& RemoteClient::instance() {
+    static RemoteClient s_instance;
+    return s_instance;
+}
+
+RemoteClient::RemoteClient() = default;
+
+void RemoteClient::configure_from_env() {
+    const char* target = std::getenv("OCH_NET_CONNECT");
+    if (target == nullptr || *target == '\0') return;
+
+    RemoteClientConfig cfg;
+    parse_connect_env(target, &cfg.host, &cfg.port);
+
+    if (const char* user = std::getenv("OCH_NET_USER"))
+        if (*user) cfg.username = user;
+    if (const char* budget = std::getenv("OCH_NET_CHUNK_BUDGET")) {
+        const int b = std::atoi(budget);
+        if (b >= 1 && b <= 64) cfg.apply_budget = b;
+    }
+    configure(cfg);
+}
+
+void RemoteClient::configure(const RemoteClientConfig& config) {
+    config_ = config;
+    configured_ = true;
+    stopped_ = false;
+    started_ = false;
+    suppress_stream_ = false;
+    frame_count_ = 0;
+    stats_ = RemoteClientStats{};
+    stats_.configured = true;
+    queue_.clear();
+    queue_head_ = 0;
+    teleport_dirty_ = false;
+    pending_teleport_ = proto47::PlayerPosLookPacket{};
+    last_move_us_ = 0;
+    enter_requested_ = false;
+    chat_queue_.clear();
+    pending_health_ = proto47::UpdateHealthPacket{};
+    health_dirty_ = false;
+    respawn_pending_ = false;
+}
+
+bool RemoteClient::take_enter_request() {
+    const bool requested = enter_requested_;
+    enter_requested_ = false;
+    return requested;
+}
+
+void RemoteClient::shutdown() {
+    if (started_) session_.close();
+    started_ = false;
+    stopped_ = true;
+    configured_ = false;
+    suppress_stream_ = false;
+    enter_requested_ = false;
+    teleport_dirty_ = false;
+    queue_.clear();
+    queue_head_ = 0;
+    chat_queue_.clear();
+    health_dirty_ = false;
+    respawn_pending_ = false;
+    stats_ = RemoteClientStats{};
+}
+
+void RemoteClient::try_connect() {
+    proto47::SessionConfig sc;
+    sc.host = config_.host;
+    sc.port = config_.port;
+    // Resolve at connect time so a name changed after arming the target is used.
+    sc.username = resolve_login_username(config_);
+    sc.auto_keep_alive = true;
+    sc.auto_echo_position = config_.echo_position;
+
+    ++stats_.connect_attempts;
+    const proto47::SessionStatus st = session_.connect(sc);
+    if (st == proto47::SessionStatus::ok) {
+        started_ = true;
+        stats_.last_error.clear();
+    } else {
+        started_ = false;
+        stats_.last_error = session_.last_error();
+    }
+}
+
+void RemoteClient::enqueue_chunk(ChunkData&& chunk) {
+    queue_.push_back(std::move(chunk));
+    ++stats_.chunks_decoded;
+}
+
+void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
+    switch (ev.kind) {
+        case proto47::SessionEventKind::join_game:
+            stats_.joined = true;
+            stats_.connected = true;
+            suppress_stream_ = true;  // server now owns the terrain window
+            // Declare client settings (notably a small view distance so the
+            // chunk burst fits the 16x16 ring). Safe to send right after Join.
+            {
+                proto47::ClientSettingsPacket settings;
+                settings.view_distance =
+                    static_cast<std::int8_t>(config_.view_distance);
+                if (session_.send_client_settings(settings) !=
+                    proto47::SessionStatus::ok) {
+                    stats_.last_error = session_.last_error();
+                }
+            }
+            break;
+
+        case proto47::SessionEventKind::chat:
+            if (!ev.text.empty()) chat_queue_.push_back(ev.text);
+            break;
+
+        case proto47::SessionEventKind::update_health:
+            pending_health_ = ev.health;
+            health_dirty_ = true;
+            break;
+
+        case proto47::SessionEventKind::respawn:
+            respawn_pending_ = true;
+            break;
+
+        case proto47::SessionEventKind::player_pos_look:
+            stats_.has_anchor = true;
+            stats_.anchor_x = ev.posLook.x;
+            stats_.anchor_y = ev.posLook.y;
+            stats_.anchor_z = ev.posLook.z;
+            stats_.anchor_yaw = ev.posLook.yaw;
+            stats_.anchor_pitch = ev.posLook.pitch;
+            // Coalesce a burst of S08 to the newest; the game hook consumes
+            // it once, snaps the LocalPlayer and confirms with C06.
+            pending_teleport_ = ev.posLook;
+            teleport_dirty_ = true;
+            ++stats_.teleports;
+            break;
+
+        case proto47::SessionEventKind::chunk_data: {
+            ++stats_.chunk_events;
+            if (ev.value == 0x21) {
+                ChunkData chunk;
+                const ChunkDataError e =
+                    decode_map_chunk(ev.raw.data(), ev.raw.size(), chunk, true);
+                if (e == ChunkDataError::ok) enqueue_chunk(std::move(chunk));
+                else ++stats_.chunks_failed;
+            } else if (ev.value == 0x26) {
+                std::vector<ChunkData> bulk;
+                const ChunkDataError e =
+                    decode_map_chunk_bulk(ev.raw.data(), ev.raw.size(), bulk);
+                if (e == ChunkDataError::ok) {
+                    for (ChunkData& c : bulk) enqueue_chunk(std::move(c));
+                } else {
+                    ++stats_.chunks_failed;
+                }
+            }
+            break;
+        }
+
+        case proto47::SessionEventKind::block_change: {
+            // S23: apply the server-authoritative single-block change to the
+            // live World (remap + light + dirty mesh inside the writer).
+            if (world != nullptr) {
+                const BlockPos& bp = ev.block.pos;
+                const ChunkWriteStatus st = chunk_writer_apply_block_change(
+                    world, bp.x, bp.y, bp.z, ev.block.block_state_id);
+                if (st == ChunkWriteStatus::ok) ++stats_.block_changes;
+                else ++stats_.block_changes_failed;
+            }
+            break;
+        }
+
+        case proto47::SessionEventKind::disconnected:
+            stats_.connected = false;
+            stats_.joined = false;
+            suppress_stream_ = false;
+            stopped_ = true;  // v1: no auto-reconnect; restart the game/connect
+            stats_.last_error = ev.text;
+            break;
+
+        default:
+            break;
+    }
+}
+
+void RemoteClient::apply_pending(World* world) {
+    if (world == nullptr) return;
+
+    int budget = config_.apply_budget;
+    while (budget-- > 0 && queue_head_ < queue_.size()) {
+        ChunkData& chunk = queue_[queue_head_++];
+        ChunkWriterStats ws;
+        const ChunkWriteStatus st = chunk_writer_apply(world, chunk, {}, &ws);
+        if (st == ChunkWriteStatus::ok) ++stats_.chunks_applied;
+        else ++stats_.chunks_failed;
+    }
+
+    // Compact the consumed prefix occasionally.
+    if (queue_head_ >= 32 && queue_head_ * 2 >= queue_.size()) {
+        queue_.erase(queue_.begin(), queue_.begin() +
+                                   static_cast<std::ptrdiff_t>(queue_head_));
+        queue_head_ = 0;
+    }
+
+    stats_.chunks_queued = static_cast<int>(queue_.size() - queue_head_);
+}
+
+void RemoteClient::frame(World* world) {
+    if (!configured_ || stopped_) return;
+
+    ++frame_count_;
+    if (!started_) {
+        // Retry a missing/refused server at a low cadence instead of every
+        // frame (connect() is a blocking TCP attempt on PC).
+        if (frame_count_ == 1 || (frame_count_ % 120) == 0) try_connect();
+        if (!started_) return;
+    }
+
+    const proto47::SessionStatus st = session_.poll();
+    (void)st;
+
+    proto47::SessionEvent ev;
+    while (session_.pop_event(ev)) handle_event(world, ev);
+
+    // A protocol/transport failure closes the session without a disconnect
+    // event in every path; stop pumping rather than spinning.
+    if (session_.state() == proto47::ConnState::closed && started_) {
+        stats_.connected = false;
+        stats_.joined = false;
+        suppress_stream_ = false;
+        stopped_ = true;
+        if (stats_.last_error.empty()) stats_.last_error = session_.last_error();
+        return;
+    }
+
+    apply_pending(world);
+}
+
+bool RemoteClient::anchor(double* x, double* y, double* z,
+                          float* yaw, float* pitch) const {
+    if (!stats_.has_anchor) return false;
+    if (x) *x = stats_.anchor_x;
+    if (y) *y = stats_.anchor_y;
+    if (z) *z = stats_.anchor_z;
+    if (yaw) *yaw = stats_.anchor_yaw;
+    if (pitch) *pitch = stats_.anchor_pitch;
+    return true;
+}
+
+bool RemoteClient::consume_teleport(const MotionPose& current_pose,
+                                    bool on_ground, MotionPose* snap) {
+    if (!teleport_dirty_) return false;
+    teleport_dirty_ = false;
+
+    const proto47::PlayerPosLookPacket raw = pending_teleport_;
+    const MotionPose target =
+        resolve_teleport(raw.x, raw.y, raw.z, raw.yaw, raw.pitch, raw.flags,
+                         current_pose);
+    if (snap != nullptr) *snap = target;
+
+    // Confirm the teleport with the resolved ABSOLUTE protocol values. Pitch
+    // round-trips through the engine convention (target.pitch is +up).
+    proto47::PlayerPosLookPacket confirm;
+    confirm.x = target.x;
+    confirm.y = target.y;
+    confirm.z = target.z;
+    confirm.yaw = target.yaw;
+    confirm.pitch = engine_pitch_to_proto(target.pitch);
+    confirm.on_ground = on_ground;
+    if (session_.send_player_position(confirm) ==
+        proto47::SessionStatus::ok) {
+        ++stats_.position_packets;
+        last_move_us_ = sysTimeUs64();
+    }
+    return true;
+}
+
+void RemoteClient::report_movement(const MotionPose& pose, bool on_ground,
+                                   bool force) {
+    // Do not report a local spawn pose before the server has assigned the
+    // player's position (first S08), and do not write to a closed session.
+    if (!started_ || stopped_ || !stats_.joined || !stats_.has_anchor) return;
+
+    const unsigned long long now = sysTimeUs64();
+    if (!force && last_move_us_ != 0 &&
+        now - last_move_us_ < kMoveIntervalUs) {
+        return;
+    }
+
+    proto47::PlayerPosLookPacket pkt;
+    pkt.x = pose.x;
+    pkt.y = pose.y;
+    pkt.z = pose.z;
+    pkt.yaw = pose.yaw;
+    pkt.pitch = engine_pitch_to_proto(pose.pitch);
+    pkt.on_ground = on_ground;
+    if (session_.send_player_position(pkt) == proto47::SessionStatus::ok) {
+        ++stats_.position_packets;
+        last_move_us_ = now;
+    }
+}
+
+void RemoteClient::send_digging(proto47::DigStatus status, int x, int y, int z,
+                                int engine_face) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+
+    proto47::PlayerDiggingPacket pkt;
+    pkt.status = status;
+    pkt.pos = BlockPos{x, y, z};
+    pkt.face = static_cast<std::uint8_t>(engine_face_to_proto(engine_face));
+    if (session_.send_player_digging(pkt) == proto47::SessionStatus::ok)
+        ++stats_.dig_packets;
+}
+
+void RemoteClient::send_placement(int x, int y, int z, int engine_face,
+                                  const proto47::SlotData& held,
+                                  float cursor_x, float cursor_y,
+                                  float cursor_z) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+
+    proto47::BlockPlacementPacket pkt;
+    pkt.pos = BlockPos{x, y, z};
+    pkt.face = static_cast<std::uint8_t>(engine_face_to_proto(engine_face));
+    pkt.held = held;
+    pkt.cursor_x = cursor_to_proto(cursor_x);
+    pkt.cursor_y = cursor_to_proto(cursor_y);
+    pkt.cursor_z = cursor_to_proto(cursor_z);
+    if (session_.send_block_placement(pkt) == proto47::SessionStatus::ok)
+        ++stats_.place_packets;
+}
+
+void RemoteClient::send_chat_message(std::string_view message) {
+    if (!started_ || stopped_ || !stats_.joined || message.empty()) return;
+    if (session_.send_chat(message) != proto47::SessionStatus::ok)
+        stats_.last_error = session_.last_error();
+}
+
+void RemoteClient::send_respawn_request() {
+    if (!started_ || stopped_ || !stats_.joined) return;
+    proto47::ClientStatusPacket status;
+    status.action = 0;  // Perform respawn in Protocol 47.
+    if (session_.send_client_status(status) != proto47::SessionStatus::ok)
+        stats_.last_error = session_.last_error();
+}
+
+bool RemoteClient::pop_chat(std::string* out) {
+    if (chat_queue_.empty()) return false;
+    if (out != nullptr) *out = std::move(chat_queue_.front());
+    chat_queue_.erase(chat_queue_.begin());
+    return true;
+}
+
+bool RemoteClient::take_health(proto47::UpdateHealthPacket* out) {
+    if (!health_dirty_) return false;
+    health_dirty_ = false;
+    if (out != nullptr) *out = pending_health_;
+    return true;
+}
+
+bool RemoteClient::take_respawn() {
+    const bool pending = respawn_pending_;
+    respawn_pending_ = false;
+    return pending;
+}
+
+void RemoteClient::disconnect() {
+    if (started_) session_.close();
+    started_ = false;
+    suppress_stream_ = false;
+    stats_.connected = false;
+    stats_.joined = false;
+}
+
+bool remote_client_suppresses_stream() {
+    return RemoteClient::instance().suppress_local_stream();
+}
+
+bool remote_client_parse_target(const char* text, char* host_out, int host_cap,
+                                int* port_out) {
+    if (host_out == nullptr || host_cap <= 0) return false;
+    host_out[0] = '\0';
+    if (port_out != nullptr) *port_out = 25565;
+
+    std::string host;
+    std::uint16_t port = 25565;
+    parse_connect_env(text, &host, &port);
+    if (host.empty()) return false;
+
+    std::strncpy(host_out, host.c_str(), static_cast<std::size_t>(host_cap - 1));
+    host_out[host_cap - 1] = '\0';
+    if (port_out != nullptr) *port_out = static_cast<int>(port);
+    return true;
+}
+
+void remote_client_arm_target(const char* host, int port) {
+    RemoteClientConfig cfg;
+    cfg.host = (host != nullptr && host[0] != '\0') ? host : "127.0.0.1";
+    cfg.port = (port > 0 && port < 65536) ? static_cast<std::uint16_t>(port) : 25565;
+    if (const char* user = std::getenv("OCH_NET_USER"))
+        if (*user) cfg.username = user;
+    RemoteClient::instance().configure(cfg);
+}
+
+void remote_client_request_enter() {
+    RemoteClient::instance().request_enter();
+}
+
+bool remote_client_take_enter_request() {
+    return RemoteClient::instance().take_enter_request();
+}
+
+void remote_client_cancel_enter() {
+    RemoteClient::instance().shutdown();
+}
+
+void remote_client_world_released() {
+    RemoteClient::instance().shutdown();
+}
+
+}  // namespace och::net

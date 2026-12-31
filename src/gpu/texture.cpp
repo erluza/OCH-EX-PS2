@@ -71,7 +71,10 @@ static void markFailed(const char* path, const char* why, bool optional = false)
     if (optional) return;
     g_textureLoadFailures++;
     {
-#if defined(PLATFORM_PC) && !defined(PLATFORM_ANDROID)
+#if defined(PLATFORM_PC) && !defined(PLATFORM_ANDROID) && defined(__GLIBC__) && \
+    (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+        // mallinfo2 arrived in glibc 2.33; older handheld firmwares (R36S
+        // ArkOS-class images ship glibc 2.31) only provide legacy mallinfo().
         struct mallinfo2 mi = mallinfo2();
 #else
         struct mallinfo mi = mallinfo();

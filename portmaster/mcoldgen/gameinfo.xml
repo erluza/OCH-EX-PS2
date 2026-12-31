@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gameList>
+  <game>
+    <path>./mcoldgen.sh</path>
+    <name>Minecraft: Old-Gen Edition (OCH-EX)</name>
+    <desc>Native C++17 Old-GenCraft / Legacy Console reimplementation for the R36S and other aarch64 PortMaster handhelds, on the Weston + GL4ES runtime. Requires generated Minecraft data files in the port folder.</desc>
+    <releasedate>20261230T000000</releasedate>
+    <developer>OCH-EX / OldGenCraft contributors</developer>
+    <publisher>OCH-EX-PS2</publisher>
+    <genre>Sandbox</genre>
+    <image>./mcoldgen/cover.png</image>
+  </game>
+</gameList>

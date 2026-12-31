@@ -1,0 +1,36 @@
+{
+    "version": 4,
+    "name": "mcoldgen.zip",
+    "items": [
+        "mcoldgen.sh",
+        "mcoldgen"
+    ],
+    "items_opt": null,
+    "attr": {
+        "title": "Minecraft: Old-Gen Edition (OCH-EX)",
+        "porter": [
+            "ramide1",
+            "OCH-EX-PS2"
+        ],
+        "desc": "OCH-EX-PS2 is a native C++17 reimplementation of Minecraft Old-GenCraft / Legacy Console behaviour, targeting many consoles and Linux handhelds. This is the native aarch64 PortMaster build for R36S-class (RK3326, Mali G31) devices, running on the Weston + GL4ES runtime. It is not Minecraft Java or Bedrock.\n\nControls (R36S): left stick move, right stick camera, A cross/confirm, B circle/back, X square/crafting, Y triangle/inventory, L1/R1 hotbar/shoulder actions, Start pause, Select back. The game runs in a 640x480 windowed-kiosk GL context; large worlds may reduce frame rate.\n\nSaves, options and texture packs live inside the port folder (mcoldgen/), so back that folder up to keep your worlds. Deleting the port folder deletes your saves.",
+        "desc_md": null,
+        "inst": "Install through PortMaster: copy the .zip to your PortMaster ports folder (or use the PortMaster app), then launch 'Minecraft: Old-Gen Edition' from the ports list. The first launch fetches the weston_pkg runtime.\n\nThe game needs the Minecraft textures and sounds in mcoldgen/data. The -FULL zip already contains a generated data/ tree. The regular CI zip ships only the engine and the small tracked data files: on a computer run tools/get_minecraft_files.pyw against a legally owned Java Edition install, then copy the resulting data/ folder into ports/mcoldgen/ on the SD card (sounds included).",
+        "inst_md": null,
+        "genres": [
+            "other"
+        ],
+        "image": {},
+        "rtr": false,
+        "exp": false,
+        "runtime": [
+            "weston_pkg_0.2.squashfs"
+        ],
+        "store": [],
+        "availability": "paid",
+        "reqs": [
+            "analog_2"
+        ],
+        "arch": [],
+        "min_glibc": ""
+    }
+}

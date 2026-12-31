@@ -1,3 +1,25 @@
+# GitHub Actions build workflow, structured after OptiCraft Heritage's
+# .forgejo/workflows/build.yml: one job per platform, each in an explicit
+# container image that carries its toolchain, with ccache keyed by commit,
+# bounded build parallelism, a per-ref concurrency group and timeouts.
+#
+# Adaptations from the Forgejo original to GitHub:
+#   * `uses:` are the plain upstream actions (actions/checkout, cache,
+#     upload-artifact); there is no Forgejo mirror and no GHES artifact
+#     gate on github.com, so packages travel through upload-artifact.
+#   * `permissions: contents: read` is restored (the latest/release jobs
+#     below widen it for the steps that publish).
+#   * No runner-label variables and no CMake bootstrap step: Heritage
+#     builds with CMake, this tree with per-platform Makefiles through
+#     packaging/build.sh, so jobs here run packaging/build.sh directly
+#     inside the toolchain containers and packaging/package.sh after.
+#   * No rclone/Google Drive upload and no release-attach API step: the
+#     latest/release jobs at the bottom publish dist/ as before.
+#   * ccache is wired as compiler-name shims on PATH (the Makefiles
+#     invoke cross compilers by name), and JOBS (exported by the
+#     parallel-step below) bounds `make -j` so a job cannot OOM the
+#     runner by compiling with every core at once.
+
 name: build
 
 on:
@@ -7,65 +29,487 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to the same ref cancels the run it supersedes (Heritage
+# learned this the hard way: without it, queued full builds pile up).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: ${{ matrix.name }}
+  # ── PSP ─────────────────────────────────────────────────────────────────
+  build-psp:
+    timeout-minutes: 45
+    name: PSP
     runs-on: ubuntu-latest
-    container: ${{ matrix.image }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { platform: psp, name: PSP,            image: 'pspdev/pspdev:latest',         setup: 'apk add --no-cache git zip' }
-          - { platform: ps2, name: PlayStation 2,  image: 'ps2dev/ps2dev:latest',         setup: 'apk add --no-cache git zip make' }
-          - { platform: wii, name: Wii,            image: 'devkitpro/devkitppc:latest',   setup: 'true' }
-          - { platform: gc,  name: GameCube (WIP), image: 'devkitpro/devkitppc:latest',   setup: 'true' }
-          - { platform: xbox, name: Xbox,          image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make cmake g++ clang lld llvm flex bison python3' }
-          - { platform: 3ds, name: Nintendo 3DS, image: 'devkitpro/devkitarm:latest', setup: 'true' }
-          - { platform: pc,  name: PC (Linux),     image: 'ubuntu:24.04',                 setup: 'apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make g++ pkg-config libsdl2-dev libmpg123-dev libpng-dev zlib1g-dev libgl-dev' }
-    env:
-      P: ${{ matrix.platform }}
+    container:
+      image: pspdev/pspdev:latest
     steps:
-      - name: Install helpers
-        run: ${{ matrix.setup }}
+      - name: Install build helpers
+        run: apk add --no-cache git zip make ccache
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
-      - name: Trust the checkout
+      - name: Mark workspace safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-psp-${{ github.sha }}
+          restore-keys: |
+            ccache-psp-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          mkdir -p .ccache-bin
+          for c in psp-gcc psp-g++; do
+            ln -sf "$(command -v ccache)" ".ccache-bin/$c"
+          done
+
+      - &parallel-step
+        name: Bound the build parallelism
+        run: |
+          cores="$(nproc 2>/dev/null || echo 4)"
+          case "$cores" in ''|*[!0-9]*) cores=4 ;; esac
+          jobs=$(( cores / 3 ))
+          if [ "$jobs" -lt 2 ]; then jobs=2; fi
+          echo "JOBS=$jobs" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: PATH="$PWD/.ccache-bin:$PATH" packaging/build.sh psp
+
+      - name: Package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
+          packaging/package.sh "$v" psp
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: psp
+          path: |
+            dist/*.zip
+            dist/*.cia
+          compression-level: 0
+
+  # ── PlayStation 2 ───────────────────────────────────────────────────────
+  build-ps2:
+    timeout-minutes: 45
+    name: PlayStation 2
+    runs-on: ubuntu-latest
+    container:
+      image: ps2dev/ps2dev:latest
+    steps:
+      - name: Install build helpers
+        run: apk add --no-cache git zip make ccache
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark workspace safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-ps2-${{ github.sha }}
+          restore-keys: |
+            ccache-ps2-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          mkdir -p .ccache-bin
+          for c in mips64r5900el-ps2-elf-gcc mips64r5900el-ps2-elf-g++; do
+            ln -sf "$(command -v ccache)" ".ccache-bin/$c"
+          done
+
+      - *parallel-step
+
+      - name: Build
+        run: PATH="$PWD/.ccache-bin:$PATH" packaging/build.sh ps2
+
+      - name: Package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
+          packaging/package.sh "$v" ps2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ps2
+          path: |
+            dist/*.zip
+            dist/*.cia
+          compression-level: 0
+
+  # ── Wii ─────────────────────────────────────────────────────────────────
+  build-wii:
+    timeout-minutes: 45
+    name: Wii
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitppc:latest
+    steps:
+      - name: Install build helpers
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git make ccache
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark workspace safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-wii-${{ github.sha }}
+          restore-keys: |
+            ccache-wii-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          mkdir -p .ccache-bin
+          for c in powerpc-eabi-gcc powerpc-eabi-g++; do
+            ln -sf "$(command -v ccache)" ".ccache-bin/$c"
+          done
+
+      - *parallel-step
+
+      - name: Build
+        run: PATH="$PWD/.ccache-bin:$PATH" packaging/build.sh wii
+
+      - name: Package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
+          packaging/package.sh "$v" wii
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wii
+          path: |
+            dist/*.zip
+            dist/*.cia
+          compression-level: 0
+
+  # ── GameCube ────────────────────────────────────────────────────────────
+  build-gc:
+    timeout-minutes: 45
+    name: GameCube (WIP)
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitppc:latest
+    steps:
+      - name: Install build helpers
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git make ccache
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark workspace safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-gc-${{ github.sha }}
+          restore-keys: |
+            ccache-gc-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          mkdir -p .ccache-bin
+          for c in powerpc-eabi-gcc powerpc-eabi-g++; do
+            ln -sf "$(command -v ccache)" ".ccache-bin/$c"
+          done
+
+      - *parallel-step
+
+      - name: Build
+        run: PATH="$PWD/.ccache-bin:$PATH" packaging/build.sh gc
+
+      - name: Package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
+          packaging/package.sh "$v" gc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gc
+          path: |
+            dist/*.zip
+            dist/*.cia
+          compression-level: 0
+
+  # ── Xbox ────────────────────────────────────────────────────────────────
+  build-xbox:
+    timeout-minutes: 45
+    name: Xbox
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+    steps:
+      - name: Install build helpers
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make cmake g++ clang lld llvm flex bison python3
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark workspace safe
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Get nxdk, the Xbox SDK
-        if: matrix.platform == 'xbox'
         run: packaging/get_nxdk.sh /opt/nxdk && echo NXDK_DIR=/opt/nxdk >> "$GITHUB_ENV"
 
+      - *parallel-step
+
       - name: Build
-        run: packaging/build.sh "$P"
+        run: packaging/build.sh xbox
+
+      - name: Package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
+          packaging/package.sh "$v" xbox
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xbox
+          path: |
+            dist/*.zip
+            dist/*.cia
+          compression-level: 0
+
+  # ── Nintendo 3DS ────────────────────────────────────────────────────────
+  build-3ds:
+    timeout-minutes: 45
+    name: Nintendo 3DS
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - name: Install build helpers
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git make ccache curl unzip
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark workspace safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-3ds-${{ github.sha }}
+          restore-keys: |
+            ccache-3ds-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          mkdir -p .ccache-bin
+          for c in arm-none-eabi-gcc arm-none-eabi-g++; do
+            ln -sf "$(command -v ccache)" ".ccache-bin/$c"
+          done
+
+      - *parallel-step
+
+      - name: Build
+        run: PATH="$PWD/.ccache-bin:$PATH" packaging/build.sh 3ds
 
       - name: Get makerom, which makes the installable .cia
-        if: matrix.platform == '3ds'
         run: |
           curl -fsSLo makerom.zip https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip
-          echo "dd596854718c195c6e3229286be485b122921715555af8ae5cf8e9a465d9f970  makerom.zip" | sha256sum -c
+          echo "dd596854718c195c6e3229286be485b132921715555af8ae5cf8e9a465d9f970  makerom.zip" | sha256sum -c
           unzip -q makerom.zip makerom -d /usr/local/bin && rm makerom.zip
           chmod +x /usr/local/bin/makerom
 
       - name: Package
         run: |
           case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
-          packaging/package.sh "$v" "$P"
+          packaging/package.sh "$v" 3ds
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.platform }}
+          name: 3ds
           path: |
             dist/*.zip
             dist/*.cia
           compression-level: 0
 
+  # ── PC (Linux) ──────────────────────────────────────────────────────────
+  build-pc:
+    timeout-minutes: 45
+    name: PC (Linux)
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+    steps:
+      - name: Install build helpers
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git zip make g++ pkg-config libsdl2-dev libmpg123-dev libpng-dev zlib1g-dev libgl-dev ccache
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark workspace safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-pc-${{ github.sha }}
+          restore-keys: |
+            ccache-pc-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          mkdir -p .ccache-bin
+          for c in gcc g++; do
+            ln -sf "$(command -v ccache)" ".ccache-bin/$c"
+          done
+
+      - *parallel-step
+
+      - name: Build
+        run: PATH="$PWD/.ccache-bin:$PATH" packaging/build.sh pc
+
+      - name: Package
+        run: |
+          case "$GITHUB_REF" in refs/tags/*) v=$GITHUB_REF_NAME ;; *) v=latest ;; esac
+          packaging/package.sh "$v" pc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc
+          path: |
+            dist/*.zip
+            dist/*.cia
+          compression-level: 0
+
+  # ── R36S / PortMaster (aarch64 Linux) ──────────────────────────────────
+  # Cross build for RK3326-class handhelds. It deliberately builds inside
+  # Ubuntu 20.04 (glibc 2.31) so the binary only needs glibc <= 2.29 and
+  # runs on the older ArkOS-class firmware these devices ship; a 24.04
+  # sysroot raises the floor to glibc 2.38 (newer Rocknix/Knulli only).
+  # Packaging is the PortMaster zip from packaging/package-portmaster-r36s.sh
+  # (launcher + bundled arm64 DT_NEEDED libs + the tracked data tree). The
+  # full Mojang-derived data/ is generated locally with
+  # tools/get_minecraft_files.pyw and is never uploaded from CI.
+  build-r36s:
+    timeout-minutes: 60
+    name: R36S / PortMaster (aarch64)
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:20.04
+    steps:
+      - name: Install cross toolchain and arm64 libraries
+        run: |
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          dpkg --add-architecture arm64
+          rm -f /etc/apt/sources.list.d/ubuntu.sources
+          cat > /etc/apt/sources.list <<'EOF'
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu focal main restricted universe multiverse
+          deb [arch=amd64] http://archive.ubuntu.com/ubuntu focal-updates main restricted universe multiverse
+          deb [arch=amd64] http://security.ubuntu.com/ubuntu focal-security main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports focal main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports focal-updates main restricted universe multiverse
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports focal-security main restricted universe multiverse
+          EOF
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git zip unzip make ccache file python3 pkg-config \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            libsdl2-dev:arm64 libmpg123-dev:arm64 libpng-dev:arm64 zlib1g-dev:arm64 \
+            libgl1-mesa-dev:arm64 \
+            libx11-dev:arm64 libxext-dev:arm64 libxcursor-dev:arm64 libxi-dev:arm64 \
+            libxrandr-dev:arm64 libxinerama-dev:arm64 libxss-dev:arm64 libxtst-dev:arm64 \
+            libasound2-dev:arm64
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Mark workspace safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-r36s-${{ github.sha }}
+          restore-keys: |
+            ccache-r36s-
+
+      - name: Configure ccache
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          mkdir -p .ccache-bin
+          for c in aarch64-linux-gnu-gcc aarch64-linux-gnu-g++; do
+            ln -sf "$(command -v ccache)" ".ccache-bin/$c"
+          done
+
+      - *parallel-step
+
+      - name: Build (aarch64 cross)
+        env:
+          PKG_CONFIG_LIBDIR: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          PKG_CONFIG_SYSROOT_DIR: /
+        run: |
+          PATH="$PWD/.ccache-bin:$PATH" packaging/build.sh r36s
+          file build/r36s/mcoldgen
+          file build/r36s/mcoldgen | grep -q "ARM aarch64"
+
+      - name: Package PortMaster zip
+        run: bash packaging/package-portmaster-r36s.sh
+
+      - name: Verify zip structure
+        run: |
+          set -euo pipefail
+          zip="dist/OCH-EX-PS2-portmaster-r36s.zip"
+          unzip -l "$zip" > /tmp/r36s-zip.txt
+          grep -q "mcoldgen.sh" /tmp/r36s-zip.txt
+          grep -qE " mcoldgen/mcoldgen$" /tmp/r36s-zip.txt
+          grep -q "mcoldgen/port.json" /tmp/r36s-zip.txt
+          grep -q "mcoldgen/data/java/recipe.json" /tmp/r36s-zip.txt
+          grep -q "mcoldgen/libs/libSDL2" /tmp/r36s-zip.txt
+          python3 -m json.tool portmaster/mcoldgen/port.json > /dev/null
+          bash -n portmaster/mcoldgen.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r36s
+          path: dist/*.zip
+          compression-level: 0
+
+  # ── Android ─────────────────────────────────────────────────────────────
   android:
+    timeout-minutes: 60
     name: Android
     runs-on: ubuntu-22.04
     env:
@@ -109,8 +553,17 @@ jobs:
           if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/ci.keystore"
           else echo "::warning::No ANDROID_KEYSTORE secret: this APK gets a key of its own and will not install over the others."; fi
 
+      - &parallel-step-android
+        name: Bound the build parallelism
+        run: |
+          cores="$(nproc 2>/dev/null || echo 4)"
+          case "$cores" in ''|*[!0-9]*) cores=4 ;; esac
+          jobs=$(( cores / 3 ))
+          if [ "$jobs" -lt 2 ]; then jobs=2; fi
+          echo "JOBS=$jobs" >> "$GITHUB_ENV"
+
       - name: Build
-        run: make -f Makefile.android -j"$(nproc)" SDK="$SDK" JAVA_HOME="$JAVA_HOME" KEYSTORE="$RUNNER_TEMP/ci.keystore"
+        run: make -f Makefile.android -j"${JOBS:-$(nproc)}" SDK="$SDK" JAVA_HOME="$JAVA_HOME" KEYSTORE="$RUNNER_TEMP/ci.keystore"
 
       - name: Package
         run: |
@@ -149,7 +602,7 @@ jobs:
 
   latest:
     name: Latest build
-    needs: [ build, android, windows-tool ]
+    needs: [ build-psp, build-ps2, build-wii, build-gc, build-xbox, build-3ds, build-pc, android, windows-tool ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -173,7 +626,7 @@ jobs:
 
   release:
     name: Release draft
-    needs: [ build, android, windows-tool ]
+    needs: [ build-psp, build-ps2, build-wii, build-gc, build-xbox, build-3ds, build-pc, android, windows-tool ]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

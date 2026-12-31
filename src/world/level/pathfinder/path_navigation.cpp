@@ -124,11 +124,21 @@ void PathNavigation::updatePath() {
         if (p.distanceToSqr(here.x, here.y, here.z) < reach) path().setIndex(i + 1);
     }
 
-    int xs = (int)ceilf(mob->bbWidth);
-    int ys = (int)mob->bbHeight;
-    for (int i = segEnd - 1; i >= path().getIndex(); i--) {
-        Vec3 p = path().getPos(mob, i);
-        if (canMoveDirectly(here, p, xs, ys + 1, xs)) { path().setIndex(i); break; }
+    // The reverse shortcut loop is the expensive part of a nav tick: each
+    // candidate runs several voxel raycasts (canMoveDirectly). The cheap
+    // node-advance loop above already runs every tick, and tick() keeps
+    // feeding currentPos() to MoveControl every tick, so movement speed and
+    // path following are unchanged. Run the shortcut scans on a per-mob
+    // staggered cadence (N=4) to spread the cost across frames; a skipped
+    // pass only postpones path shortening by a few ticks, the mob still
+    // walks the existing nodes.
+    if (((tickCounter + mob->entityId) % 4) == 0) {
+        int xs = (int)ceilf(mob->bbWidth);
+        int ys = (int)mob->bbHeight;
+        for (int i = segEnd - 1; i >= path().getIndex(); i--) {
+            Vec3 p = path().getPos(mob, i);
+            if (canMoveDirectly(here, p, xs, ys + 1, xs)) { path().setIndex(i); break; }
+        }
     }
 
     if (tickCounter - lastProgressTick > 100) {

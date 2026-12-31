@@ -38,6 +38,7 @@
 #include "world/level/tile/redstone_ore.h"
 #include "world/item/crafting/recipe.h"
 #include "client/gui/hud.h"
+#include "net/client_sync.h"
 #include "util/prof.h"
 
 #include <cmath>
@@ -77,7 +78,12 @@ static const float DEG2RAD = 3.14159265f / 180.0f;
 bool g_saveRequested = false;
 bool g_saveIsAuto = false;
 
+bool g_remoteWorld = false;
+bool g_remoteAwaitingSpawn = false;
+
 bool g_quitAfterSave = false;
+
+namespace och { namespace net { void remote_client_world_released(); } }
 int  g_dimHopTarget = DIM_NO_HOP;
 int  g_dimHopFrom = DIM_OVERWORLD;
 
@@ -86,6 +92,9 @@ bool g_dimHopEntry = false;
 bool g_dimHopRespawn = false;
 
 void playerRequestDimensionChange(int target) {
+    // Remote dimensions are not part of the current Protocol-47 bootstrap; do
+    // not trigger the single-player save/teardown state machine.
+    if (g_remoteWorld) return;
     if (g_dimHopTarget != DIM_NO_HOP) return;
     g_dimHopTarget = target;
     g_saveRequested = true;
@@ -195,6 +204,43 @@ void playerRespawnPlace() {
     p->resetPos(true);
 }
 
+void playerRequestRemoteRespawn() {
+    LocalPlayer* p = g_level.player;
+    if (!g_remoteWorld || !p) return;
+
+    // Ask the server to respawn this entity. Do not call the local spawn
+    // placement path: the authoritative S08 after S07 supplies coordinates.
+    och::net::RemoteClient::instance().send_respawn_request();
+
+    p->health = p->getMaxHealth();
+    p->foodData = FoodData();
+    p->setSprinting(false);
+    p->deathTime = 0;
+    p->hurtTime = 0;
+    p->invulnerableTime = 0;
+    p->onFire = 0;
+    p->removeAllEffects();
+
+    g_deadScreen = false;
+    g_remoteAwaitingSpawn = true;
+}
+
+static void gameChatOpen() {
+    if (!g_remoteWorld || !g_worldBuilt || !g_level.player) return;
+    if (g_deadScreen || g_paused || g_optionsOpen || g_gameInfoOpen ||
+        g_invOpen || g_creativeOpen || g_craftOpen || g_furnaceOpen ||
+        g_chestOpen || g_tradingOpen || LceContainerScreen::s_open)
+        return;
+    startOsk(OSK_TARGET_CHAT, "Chat / command:", "", 100);
+}
+
+void gameChatSubmit(const char* text) {
+    if (text == nullptr) return;
+    while (*text == ' ' || *text == '\t') ++text;
+    if (*text == '\0' || !g_remoteWorld) return;
+    och::net::RemoteClient::instance().send_chat_message(text);
+}
+
 void releaseWorldAndPlayer() {
     extern void skyFreeStars(void);
     extern void cloudFreeMesh(void);
@@ -219,6 +265,9 @@ void releaseWorldAndPlayer() {
     delete g_level.player; g_level.player = 0;
     gameModeShutdown();
     g_worldBuilt = false;
+    g_remoteWorld = false;
+    g_remoteAwaitingSpawn = false;
+    och::net::remote_client_world_released();
     dimensionApply(DIM_OVERWORLD);
     soundPlayRecord(-1, 0, 0, 0);
 }
@@ -255,6 +304,7 @@ void quitToMenuNoSave(MenuState& s) {
     }
 
     releaseWorldAndPlayer();
+    gameLoadStateReset();
 
     LevelStorage::discardUnsaved(activeDir);
 
@@ -382,7 +432,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
         if (g_worldBuilt && g_level.player) particlesTick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z);
         profEnd(PROF_TPART);
 
-        if (g_worldBuilt && g_autosave > 0 && !gameOption(HOST_DISABLE_SAVING)) {
+        if (g_worldBuilt && !g_remoteWorld && g_autosave > 0 && !gameOption(HOST_DISABLE_SAVING)) {
             ++g_autosaveTick;
 
             int remaining = g_autosave - g_autosaveTick;
@@ -615,6 +665,7 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
             optionSetIndex(c, r, on);
             if (optionFind("Show Coordinates", &c, &r)) optionSetIndex(c, r, on);
         }
+        if (x.chatPressed) gameChatOpen();
     }
 #endif
 

@@ -60,15 +60,25 @@ GAME_SRCS = \
 	src/platform/power.cpp \
 	src/platform/savedata.cpp \
 	src/platform/png_loader.cpp \
+	src/platform/assets_pak.cpp \
 	src/platform/malloc_lock.cpp \
 	src/platform/audio/sound.cpp \
 	src/world/level/storage/worldlist.cpp \
 	src/world/level/storage/region_file.cpp \
 	src/world/level/storage/chunk_storage.cpp \
 	src/world/level/storage/level_storage.cpp \
+	src/world/level/storage/external_servers.cpp \
 	src/world/level/saveddata/saved_data_storage.cpp \
 	src/world/level/saveddata/map_item_saved_data.cpp \
 	src/util/data_io.cpp \
+	src/net/wire_codec.cpp \
+	src/net/block_remap.cpp \
+	src/net/transport_posix.cpp \
+	src/net/proto47.cpp \
+	src/net/proto47_session.cpp \
+	src/net/chunk_data.cpp \
+	src/net/chunk_writer.cpp \
+	src/net/client_sync.cpp \
 	src/util/prof.cpp \
 	src/util/sleep_trace.cpp \
 	src/util/fast_memcpy.cpp \
@@ -326,6 +336,7 @@ GAME_SRCS = \
 	src/client/gui/screens/lce/screen_lce_settingspage.cpp \
 	src/client/gui/screens/lce/screen_lce_howtoplay.cpp \
 	src/client/gui/screens/lce/screen_lce_achievements.cpp \
+	src/client/gui/screens/lce/screen_lce_servers.cpp \
 	src/client/gui/screens/lce/screen_lce_howtopage.cpp \
 	src/client/renderer/tileentity/sign_renderer.cpp \
 	src/client/renderer/tileentity/chest_renderer.cpp \

@@ -5,7 +5,9 @@
 #include <cstring>
 
 char g_playerName[PLAYER_NAME_MAX + 1] = "Steve";
-void playerNameSet(const char* name) { if (name && name[0]) snprintf(g_playerName, sizeof g_playerName, "%s", name); }
+void playerNameSet(const char* name) {
+    normalizePlayerName(g_playerName, sizeof(g_playerName), name);
+}
 
 namespace {
 unsigned short s_text[KEYBOARD_MAX + 1];

@@ -29,6 +29,12 @@ extern int  g_quitConfirmSel;
 extern bool g_saveRequested;
 extern bool g_saveIsAuto;
 
+// True while the active world is an in-memory remote server session: it must
+// never be saved by the single-player storage path. AwaitingSpawn freezes the
+// local simulation until the first authoritative S08 teleport is applied.
+extern bool g_remoteWorld;
+extern bool g_remoteAwaitingSpawn;
+
 extern bool g_quitAfterSave;
 
 enum { DIM_NO_HOP = 2 };
@@ -42,6 +48,13 @@ void dimensionHopTeardown();
 void playerRespawn();
 
 void playerRespawnPlace();
+
+// Remote variant: sends C16 respawn and waits for S07/S08 instead of placing
+// the player at the local single-player spawn.
+void playerRequestRemoteRespawn();
+
+// Submits a line from the in-game OSK chat box to the remote server.
+void gameChatSubmit(const char* text);
 
 void playerChangeDimension(int dim);
 void playerWinGameDone();

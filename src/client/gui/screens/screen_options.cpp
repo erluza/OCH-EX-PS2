@@ -659,9 +659,9 @@ void optionsSave() {
     touchLayoutGet(lay, sizeof lay);
     fprintf(f, "TouchLayout=%s\n", lay);
 #endif
-#if defined(PLATFORM_ASKS_NAME)
+    // The Multiplayer screen can edit this on every platform; keep the profile
+    // name in options even where the legacy Settings page hides its row.
     fprintf(f, "PlayerName=%s\n", g_playerName);
-#endif
     {
         char favs[SKIN_MAX_FAVORITES * 96];
         skinFavoritesOptionGet(favs, sizeof(favs));
@@ -685,9 +685,7 @@ void optionsLoad() {
     if (f) {
         char line[1100];
         while (fgets(line, sizeof(line), f)) {
-#if defined(PLATFORM_ASKS_NAME)
             if (strncmp(line, "PlayerName=", 11) == 0) { playerNameSet(line + 11); continue; }
-#endif
             char* eq = strrchr(line, '=');
             if (!eq) continue;
             *eq = '\0';

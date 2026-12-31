@@ -51,6 +51,10 @@ for p; do
     if [ -n "$game" ]; then
         cp -r data "$game/data"
         rm -rf "$game/data/sound/extra"
+        # Optional single-file asset container (tools/make_assets_pak.py):
+        # when assets.pak sits at the repo root it ships next to data/ and
+        # the runtime reads PNG/texture assets from it first.
+        [ -e assets.pak ] && cp assets.pak "$game/assets.pak"
         cp tools/get_minecraft_files.pyw "$top/"
     fi
     if [ "$p" = 3ds ]; then

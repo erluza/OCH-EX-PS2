@@ -32,11 +32,19 @@ bool GoalSelector::canUseInSystem(const Entry& e) const {
     return true;
 }
 
+void GoalSelector::setSelectionPhase(int phase) {
+    phaseOffset = ((phase % NEW_GOAL_RATE) + NEW_GOAL_RATE) % NEW_GOAL_RATE;
+}
+
 void GoalSelector::tick() {
 
     unsigned char toStart[32];
     int nStart = 0;
-    if (tickCount++ % NEW_GOAL_RATE == 0) {
+    // Same every-Nth-call cadence as before, just phase-shifted per mob so
+    // the expensive canUse() scans are spread across neighbouring ticks.
+    const bool fullScan = ((tickCount + phaseOffset) % NEW_GOAL_RATE) == 0;
+    ++tickCount;
+    if (fullScan) {
         for (unsigned int i = 0; i < goals.size(); i++) {
             Entry& e = goals[i];
             if (e.running) {

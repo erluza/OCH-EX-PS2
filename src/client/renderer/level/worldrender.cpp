@@ -21,6 +21,10 @@
 #include "client/renderer/level/redstone_dynamic.h"
 #include "client/renderer/level/near_patch.h"
 
+// Defined in net/client_sync.cpp. True while a remote Protocol-47 session owns
+// chunk streaming, so the local generator/worldStream must not touch slots.
+namespace och { namespace net { bool remote_client_suppresses_stream(); } }
+
 void streamFreeSection(ChunkSection* s) {
     s->gen++;
     chunkSectionFreeLayers(s);
@@ -485,7 +489,8 @@ void worldRebuildStep(const World* cw, float camX, float camY, float camZ, float
     profBegin(PROF_STREAM);
     extern volatile int g_powerSuspended;
     const unsigned int tStream = sysTimeUs();
-    if (!g_powerSuspended) profAdd(PROFC_STREAMIN, worldStream(w, camX, camZ, FAST_LOAD ? 6 : 4));
+    if (!g_powerSuspended && !och::net::remote_client_suppresses_stream())
+        profAdd(PROFC_STREAMIN, worldStream(w, camX, camZ, FAST_LOAD ? 6 : 4));
     tutorial::releaseIdle(tStream);
     const unsigned int streamUs = sysTimeUs() - tStream;
     profEnd(PROF_STREAM);

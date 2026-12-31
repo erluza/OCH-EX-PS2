@@ -70,6 +70,12 @@ Mob::Mob(Level* level)
     bodyControl = new BodyControl(this);
     navigation  = new PathNavigation(this, level, 16.0f);
     sensing     = new Sensing(this);
+
+    // Spread the periodic goal-selection scans across mobs instead of having
+    // every same-age mob scan on the same frame. The two selectors get
+    // neighbouring phases so target and action scans do not stack either.
+    goalSelector.setSelectionPhase(entityId);
+    goalSelector2.setSelectionPhase(entityId + 1);
 }
 
 Mob::~Mob() {

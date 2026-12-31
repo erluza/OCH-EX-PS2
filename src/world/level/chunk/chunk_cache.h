@@ -6,6 +6,12 @@ struct World;
 
 void worldGetChunk(World* w, int cx, int cz);
 
+// Multiplayer client-sync: claim the ring slot for a server-sent full chunk
+// without generating or loading it from the local save. The caller then fills
+// columns via blockColumnPut()/worldDataColumnPut(). Remote chunks are kept
+// unsaved so they never land in a single-player region file.
+void chunkCacheAdoptRemote(World* w, int cx, int cz);
+
 void worldEnsureArea(World* w, int cx, int cz, int r);
 
 void worldPregenerate(World* w, int progressMax);
