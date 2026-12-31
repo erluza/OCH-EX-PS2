@@ -181,6 +181,17 @@ struct BlockChangePacket {
     }
 };
 
+struct MultiBlockChangePacket {
+    std::int32_t chunk_x{0};
+    std::int32_t chunk_z{0};
+    struct Record {
+        std::uint8_t xz{0};
+        std::uint8_t y{0};
+        std::int32_t block_state_id{0};
+    };
+    std::vector<Record> records;
+};
+
 // S03 Time Update.
 struct TimeUpdatePacket {
     std::int64_t world_age{0};
@@ -416,6 +427,7 @@ ReadResult<RespawnPacket> decode_respawn(ByteReader& r) noexcept;
 ReadResult<BlockPos> decode_spawn_position(ByteReader& r) noexcept;
 ReadResult<PlayerPosLookPacket> decode_clientbound_pos_look(ByteReader& r) noexcept;
 ReadResult<BlockChangePacket> decode_block_change(ByteReader& r) noexcept;
+ReadResult<MultiBlockChangePacket> decode_multi_block_change(ByteReader& r) noexcept;
 ReadResult<TimeUpdatePacket> decode_time_update(ByteReader& r) noexcept;
 ReadResult<SetExperiencePacket> decode_set_experience(ByteReader& r) noexcept;
 ReadResult<ChangeGameStatePacket> decode_change_game_state(ByteReader& r) noexcept;

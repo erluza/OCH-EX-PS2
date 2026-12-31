@@ -480,6 +480,12 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             }
             return SessionStatus::ok;
         }
+        case 0x22: { // Multi Block Change
+            const auto mb = decode_multi_block_change(reader);
+            if (!mb.ok()) { last_error_ = "bad multi block change"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::multi_block_change; ev.multiBlock = std::move(mb.value); push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
         case 0x23: {  // Block Change
             const auto block = decode_block_change(reader);
             if (!block.ok()) {

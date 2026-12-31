@@ -38,6 +38,7 @@ enum class SessionEventKind : std::uint8_t {
     spawn_position,
     player_pos_look,
     block_change,
+    multi_block_change,
     keep_alive,
     set_compression,
     chunk_data,
@@ -88,6 +89,7 @@ struct SessionEvent {
     RespawnPacket respawn{};
     PlayerPosLookPacket posLook{};
     BlockChangePacket block{};
+    MultiBlockChangePacket multiBlock{};
     BlockPos blockPos{};
     TimeUpdatePacket time{};
     SetExperiencePacket xp{};

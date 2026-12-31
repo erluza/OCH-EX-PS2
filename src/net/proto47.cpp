@@ -643,6 +643,28 @@ ReadResult<BlockChangePacket> decode_block_change(ByteReader& r) noexcept {
     return {pkt, WireError::ok};
 }
 
+ReadResult<MultiBlockChangePacket> decode_multi_block_change(ByteReader& r) noexcept {
+    MultiBlockChangePacket pkt{};
+    const auto cx = r.read_varint(); if (!cx.ok()) return {pkt, cx.error};
+    const auto cz = r.read_varint(); if (!cz.ok()) return {pkt, cz.error};
+    const auto count = r.read_varint(); if (!count.ok()) return {pkt, count.error};
+    if (count.value < 0 || count.value > 4096) return {pkt, WireError::invalid_length};
+    pkt.chunk_x = cx.value;
+    pkt.chunk_z = cz.value;
+    pkt.records.reserve(static_cast<std::size_t>(count.value));
+    for (std::int32_t i = 0; i < count.value; ++i) {
+        const auto xz = r.read_u8(); if (!xz.ok()) return {pkt, xz.error};
+        const auto y = r.read_u8(); if (!y.ok()) return {pkt, y.error};
+        const auto state = r.read_varint(); if (!state.ok()) return {pkt, state.error};
+        MultiBlockChangePacket::Record rec;
+        rec.xz = xz.value;
+        rec.y = y.value;
+        rec.block_state_id = state.value;
+        pkt.records.push_back(rec);
+    }
+    return {std::move(pkt), WireError::ok};
+}
+
 namespace {
 
 WireError skip_nbt_payload(ByteReader& r, std::uint8_t type, int depth) {

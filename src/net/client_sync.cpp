@@ -360,6 +360,20 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             }
             break;
         }
+        case proto47::SessionEventKind::multi_block_change: {
+            if (world != nullptr) {
+                for (std::size_t i = 0; i < ev.multiBlock.records.size(); ++i) {
+                    const auto& rec = ev.multiBlock.records[i];
+                    const int x = (ev.multiBlock.chunk_x * 16) + ((rec.xz >> 4) & 0x0F);
+                    const int z = (ev.multiBlock.chunk_z * 16) + (rec.xz & 0x0F);
+                    const int y = rec.y;
+                    const ChunkWriteStatus st = chunk_writer_apply_block_change(world, x, y, z, rec.block_state_id);
+                    if (st == ChunkWriteStatus::ok) ++stats_.block_changes;
+                    else ++stats_.block_changes_failed;
+                }
+            }
+            break;
+        }
 
         case proto47::SessionEventKind::disconnected:
             stats_.connected = false;
