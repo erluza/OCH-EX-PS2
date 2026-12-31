@@ -43,12 +43,24 @@ bool lcePointerScreenUp();
 bool lceWorldBehindUp();
 void lceFurnaceOpen(FurnaceTileEntity* fe);
 void lceFurnaceRemoved();
+void lceFurnaceOpenRemote(unsigned char windowId, const char* title);
+void lceFurnaceRemoteClose(unsigned char windowId);
+bool lceFurnaceRemoteIsOpen();
+unsigned char lceFurnaceRemoteWindowId();
+void lceFurnaceRemoteSetSlot(int slot, int blockId, int count, int damage);
+void lceFurnaceRemoteClearSlot(int slot);
 
 class Container;
 Screen& lceChestScreen();
 bool lceChestScreenIs(const Screen* s);
 void lceChestOpen(Container* c);
 void lceChestRemoved();
+void lceChestOpenRemote(const char* title, int slots, unsigned char windowId);
+void lceChestRemoteClose(unsigned char windowId);
+bool lceChestRemoteIsOpen();
+unsigned char lceChestRemoteWindowId();
+void lceChestRemoteSetSlot(int slot, int blockId, int count, int damage);
+void lceChestRemoteClearSlot(int slot);
 
 Screen& lceTradingScreen();
 void lceTradingRemoved();

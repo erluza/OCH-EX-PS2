@@ -42,6 +42,7 @@ public:
     virtual int hints(ButtonHint* h);
     void removed();
     void reopen() { active = false; }
+    void setActive(bool v) { active = v; }
 
     static LceContainerScreen* s_open;
 #if defined(PLATFORM_TV)

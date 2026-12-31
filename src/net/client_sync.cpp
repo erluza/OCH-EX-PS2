@@ -150,10 +150,16 @@ void RemoteClient::configure(const RemoteClientConfig& config) {
     held_slot_dirty_ = false;
     pending_game_state_ = proto47::ChangeGameStatePacket{};
     game_state_dirty_ = false;
+    open_window_dirty_ = false;
+    close_window_dirty_ = false;
+    pending_close_window_id_ = 0;
+    pending_open_window_ = proto47::OpenWindowPacket{};
     clear_remote_entities();
     remote_player_names_.clear();
     active_window_id_ = 0;
     active_window_slots_ = 0;
+    active_window_type_.clear();
+    active_window_title_.clear();
     next_action_id_ = 1;
 }
 
@@ -183,10 +189,16 @@ void RemoteClient::shutdown() {
     slot_queue_.clear();
     held_slot_dirty_ = false;
     pending_held_slot_ = 0;
+    open_window_dirty_ = false;
+    close_window_dirty_ = false;
+    pending_close_window_id_ = 0;
+    pending_open_window_ = proto47::OpenWindowPacket{};
     clear_remote_entities();
     remote_player_names_.clear();
     active_window_id_ = 0;
     active_window_slots_ = 0;
+    active_window_type_.clear();
+    active_window_title_.clear();
     next_action_id_ = 1;
     stats_ = RemoteClientStats{};
 }
@@ -303,11 +315,19 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
         case proto47::SessionEventKind::open_window:
             active_window_id_ = ev.openWindow.window_id;
             active_window_slots_ = ev.openWindow.slot_count;
+            active_window_type_ = ev.openWindow.type;
+            active_window_title_ = ev.openWindow.title;
+            pending_open_window_ = ev.openWindow;
+            open_window_dirty_ = true;
             break;
         case proto47::SessionEventKind::close_window:
+            pending_close_window_id_ = ev.closeWindow.window_id;
+            close_window_dirty_ = true;
             if (ev.closeWindow.window_id == active_window_id_) {
                 active_window_id_ = 0;
                 active_window_slots_ = 0;
+                active_window_type_.clear();
+                active_window_title_.clear();
             }
             break;
         case proto47::SessionEventKind::change_game_state:
@@ -653,6 +673,20 @@ bool RemoteClient::take_game_state(proto47::ChangeGameStatePacket* out) {
     if (!game_state_dirty_) return false;
     game_state_dirty_ = false;
     if (out) *out = pending_game_state_;
+    return true;
+}
+
+bool RemoteClient::take_open_window(proto47::OpenWindowPacket* out) {
+    if (!open_window_dirty_) return false;
+    open_window_dirty_ = false;
+    if (out) *out = pending_open_window_;
+    return true;
+}
+
+bool RemoteClient::take_close_window(std::uint8_t* window_id) {
+    if (!close_window_dirty_) return false;
+    close_window_dirty_ = false;
+    if (window_id) *window_id = pending_close_window_id_;
     return true;
 }
 

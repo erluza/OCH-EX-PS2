@@ -484,11 +484,31 @@ static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
                                  int containerSlots = 0) {
     if (!p) return;
     if (windowId != 0) {
-        // Map player-inventory tail of container windows into window-0 indices.
-        if (containerSlots <= 0) return;
-        if (slotId < containerSlots) return; // container-specific slot (not mapped)
-        slotId = 9 + (slotId - containerSlots); // container tail -> window0 9..44
-        windowId = 0;
+        const bool chestRemote = lceChestRemoteIsOpen() && windowId == (int)lceChestRemoteWindowId() && containerSlots > 0;
+        const bool furnaceRemote = lceFurnaceRemoteIsOpen() && windowId == (int)lceFurnaceRemoteWindowId() && containerSlots > 0;
+        if (chestRemote || furnaceRemote) {
+            if (slotId >= 0 && slotId < containerSlots) {
+                if (chestRemote) {
+                    if (data.block_id < 0 || data.count == 0) lceChestRemoteClearSlot(slotId);
+                    else lceChestRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
+                } else {
+                    if (data.block_id < 0 || data.count == 0) lceFurnaceRemoteClearSlot(slotId);
+                    else lceFurnaceRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
+                }
+                return;
+            }
+            // fall through to map player-inventory tail into window 0
+        } else {
+            // Map player-inventory tail of container windows into window-0 indices.
+            if (containerSlots <= 0) return;
+            if (slotId < containerSlots) return; // container-specific slot (not mapped)
+        }
+        if (containerSlots > 0 && slotId >= containerSlots) {
+            slotId = 9 + (slotId - containerSlots); // container tail -> window0 9..44
+            windowId = 0;
+        } else {
+            return;
+        }
     }
     // 1.8 window 0: 36-44 hotbar, 9-35 main, 5-8 armor, 0-4 crafting.
     int engineSlot = -1;
@@ -513,6 +533,10 @@ static void netApplyRemoteWindowItems(LocalPlayer* p,
     // Full player-inventory refresh only for window 0.
     if (pkt.window_id == 0) {
         for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
+    } else if (lceChestRemoteIsOpen() && pkt.window_id == lceChestRemoteWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceChestRemoteClearSlot(i);
+    } else if (lceFurnaceRemoteIsOpen() && pkt.window_id == lceFurnaceRemoteWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceFurnaceRemoteClearSlot(i);
     }
     for (std::size_t i = 0; i < pkt.slots.size(); ++i)
         netApplyRemoteSlot(p, pkt.window_id, static_cast<int>(i), pkt.slots[i], containerSlots);
@@ -589,6 +613,37 @@ static void netRemoteFrame() {
         if (gsp.reason == 3 && p->inventory) p->inventory->setCreative(static_cast<int>(gsp.value) == 1);
         if (gsp.reason == 1) g_world.raining = true;
         if (gsp.reason == 2) g_world.raining = false;
+    }
+
+    och::net::proto47::OpenWindowPacket ow;
+    if (rc.take_open_window(&ow)) {
+        const std::string& t = ow.type;
+        const bool chestLike = (t == "minecraft:chest" || t == "minecraft:container" ||
+                                t == "minecraft:hopper" || t == "minecraft:dispenser" ||
+                                t == "minecraft:dropper" || t == "minecraft:trapped_chest");
+        if (lceChestRemoteIsOpen()) lceChestRemoteClose(lceChestRemoteWindowId());
+        if (lceFurnaceRemoteIsOpen()) lceFurnaceRemoteClose(lceFurnaceRemoteWindowId());
+        if (chestLike) {
+            lceChestOpenRemote(ow.title.c_str(), static_cast<int>(ow.slot_count), ow.window_id);
+        } else if (t == "minecraft:furnace") {
+            lceFurnaceOpenRemote(ow.window_id, ow.title.c_str());
+        } else if (t == "minecraft:crafting_table") {
+            // Open local 3x3 crafting UI as a best-effort surface; slot sync is
+            // still server-authoritative via S30/S2F for the player inventory tail.
+            craftOpen(Recipe::SIZE_3X3);
+        }
+        // Other window types (enchant, anvil, beacon, brewing, villager)
+        // are not wired yet; they remain tracked for S30/S2F player-inventory sync.
+    }
+
+    std::uint8_t closedWindow = 0;
+    if (rc.take_close_window(&closedWindow)) {
+        if (lceChestRemoteIsOpen() && lceChestRemoteWindowId() == closedWindow) {
+            lceChestRemoteClose(closedWindow);
+        }
+        if (lceFurnaceRemoteIsOpen() && lceFurnaceRemoteWindowId() == closedWindow) {
+            lceFurnaceRemoteClose(closedWindow);
+        }
     }
 
     och::net::proto47::WindowItemsPacket wpk;

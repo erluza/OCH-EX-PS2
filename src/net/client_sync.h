@@ -178,9 +178,13 @@ public:
     bool pop_set_slot(proto47::SetSlotPacket* out);
     bool take_held_item_change(std::uint8_t* out);
     bool take_game_state(proto47::ChangeGameStatePacket* out);
+    bool take_open_window(proto47::OpenWindowPacket* out);
+    bool take_close_window(std::uint8_t* window_id);
 
     std::uint8_t active_window_id() const { return active_window_id_; }
     std::uint8_t active_window_slots() const { return active_window_slots_; }
+    const char* active_window_type() const { return active_window_type_.c_str(); }
+    const char* active_window_title() const { return active_window_title_.c_str(); }
     const RemoteClientStats& stats() const { return stats_; }
 
     void disconnect();
@@ -231,11 +235,17 @@ private:
     bool held_slot_dirty_{false};
     proto47::ChangeGameStatePacket pending_game_state_{};
     bool game_state_dirty_{false};
+    proto47::OpenWindowPacket pending_open_window_{};
+    bool open_window_dirty_{false};
+    std::uint8_t pending_close_window_id_{0};
+    bool close_window_dirty_{false};
 
     std::unordered_map<std::int32_t, ::Entity*> remote_entities_{};
     std::unordered_map<std::string, std::string> remote_player_names_{};
     std::uint8_t active_window_id_{0};
     std::uint8_t active_window_slots_{0};
+    std::string active_window_type_{};
+    std::string active_window_title_{};
     std::int16_t next_action_id_{1};
     void clear_remote_entities();
     void handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt);
