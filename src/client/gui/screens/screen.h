@@ -49,6 +49,7 @@ bool lceFurnaceRemoteIsOpen();
 unsigned char lceFurnaceRemoteWindowId();
 void lceFurnaceRemoteSetSlot(int slot, int blockId, int count, int damage);
 void lceFurnaceRemoteClearSlot(int slot);
+void lceFurnaceRemoteSetProperty(int property, int value);
 
 class Container;
 Screen& lceChestScreen();

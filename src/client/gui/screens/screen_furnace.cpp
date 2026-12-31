@@ -62,6 +62,10 @@ static int s_fx, s_fy, s_fz;
 static bool s_remote = false;
 static std::uint8_t s_remote_window_id = 0;
 static ItemInstance s_remote_slots[3];
+static int s_remote_burn = 0;
+static int s_remote_burn_max = 200;
+static int s_remote_cook = 0;
+static int s_remote_cook_max = 200;
 
 static int meterPx(int value, int max, float atFrame1) {
     if (value <= 0) return 0;
@@ -94,6 +98,7 @@ struct LceFurnaceScreen : LceContainerScreen {
         s_furnace = nullptr;
         s_remote = false;
         s_remote_window_id = 0;
+        s_remote_burn = 0; s_remote_burn_max = 200; s_remote_cook = 0; s_remote_cook_max = 200;
         for (int i = 0; i < 3; ++i) s_remote_slots[i].setNull();
     }
 
@@ -185,7 +190,15 @@ struct LceFurnaceScreen : LceContainerScreen {
         drawGridLabel(s, G_INV, "Inventory");
 
 #if defined(PLATFORM_3DS)
-        const int burn = (!s_remote && s_furnace && s_furnace->isLit()) ? meterPx(s_furnace->getLitProgress(12), 12, 1.6f) : 0;
+        int burn = 0;
+        float cookFrac = 0.0f;
+        if (s_remote) {
+            burn = meterPx(s_remote_burn, s_remote_burn_max > 0 ? s_remote_burn_max : 200, 1.6f);
+            cookFrac = meterPx(s_remote_cook, s_remote_cook_max > 0 ? s_remote_cook_max : 200, 2.4f) / 32.0f;
+        } else if (s_furnace) {
+            burn = s_furnace->isLit() ? meterPx(s_furnace->getLitProgress(12), 12, 1.6f) : 0;
+            cookFrac = meterPx(s_furnace->getBurnProgress(24), 24, 2.4f) / 32.0f;
+        }
         const Cell off = { LA_FLAME_OFF }, on = { LA_FLAME_ON };
         const float flx = px0 + 55.0f, fly = py0 + 71.0f;
         textureBind(&s.guiAtlas);
@@ -195,7 +208,7 @@ struct LceFurnaceScreen : LceContainerScreen {
             spriteDraw(&s.guiAtlas, flx, fly + 2.0f * (off.h - rows), 26.0f, 2.0f * rows, on.x, on.y + on.h - rows, on.w, (float)rows, 0xFFFFFFFFu);
         }
         ctrArrow(px0 + 160.0f, py0 + 84.0f, 44.0f, CTR_DARK);
-        ctrArrow(px0 + 160.0f, py0 + 84.0f, 44.0f, CTR_GREEN, (!s_remote && s_furnace) ? meterPx(s_furnace->getBurnProgress(24), 24, 2.4f) / 32.0f : 0.0f);
+        ctrArrow(px0 + 160.0f, py0 + 84.0f, 44.0f, CTR_GREEN, cookFrac);
         return;
 #endif
         textureBind(&s.guiAtlas);
@@ -205,7 +218,15 @@ struct LceFurnaceScreen : LceContainerScreen {
 
         const float AS = UI_BIG ? 1.0f : 2.0f, fx = UI_BIG ? px0 + 68 : floorf(px0 + LIT_CX - 13.0f), fy = UI_BIG ? py0 + 36 : floorf(py0 + LIT_CY - 13.0f);
         spriteDraw(&s.guiAtlas, fx, fy, 13 * AS, 13 * AS, LA_FLAME_OFF, 0xFFFFFFFFu);
-        int h = (!s_remote && s_furnace && s_furnace->isLit()) ? meterPx(s_furnace->getLitProgress(12), 12, 1.6f) : 0;
+        int h = 0;
+        int w = 0;
+        if (s_remote) {
+            h = meterPx(s_remote_burn, s_remote_burn_max > 0 ? s_remote_burn_max : 200, 1.6f);
+            w = meterPx(s_remote_cook, s_remote_cook_max > 0 ? s_remote_cook_max : 200, 2.4f);
+        } else if (s_furnace) {
+            h = s_furnace->isLit() ? meterPx(s_furnace->getLitProgress(12), 12, 1.6f) : 0;
+            w = meterPx(s_furnace->getBurnProgress(24), 24, 2.4f);
+        }
         if (h > 0) {
             const int rows = (h * (int)flameOn.h + 31) / 32;
             spriteDraw(&s.guiAtlas, fx, fy + AS * (flameOff.h - rows), 13 * AS, AS * rows,
@@ -218,7 +239,6 @@ struct LceFurnaceScreen : LceContainerScreen {
         const float aw = 22.0f * ak, ah = 15.0f * ak;
         const float ax = UI_BIG ? px0 + 91 : floorf(px0 + BURN_CX - aw * 0.5f), ay = UI_BIG ? py0 + 35 : floorf(py0 + BURN_CY - ah * 0.5f);
         spriteDraw(&s.guiAtlas, ax, ay, aw, ah, LA_ARROW_OFF, 0xFFFFFFFFu);
-        int w = (!s_remote && s_furnace) ? meterPx(s_furnace->getBurnProgress(24), 24, 2.4f) : 0;
         if (w > 0) {
             const int cols = (w * (int)arrowOn.w + 31) / 32;
             spriteDraw(&s.guiAtlas, ax, ay, ak * cols, ah, arrowOn.x, arrowOn.y, (float)cols, arrowOn.h, 0xFFFFFFFFu);
@@ -243,6 +263,7 @@ void lceFurnaceOpenRemote(unsigned char windowId, const char* /*title*/) {
     s_furnace = nullptr;
     s_remote = true;
     s_remote_window_id = windowId;
+    s_remote_burn = 0; s_remote_burn_max = 200; s_remote_cook = 0; s_remote_cook_max = 200;
     for (int i = 0; i < 3; ++i) s_remote_slots[i].setNull();
     s_screen.openAsBlockScreen();
     g_furnaceOpen = true;
@@ -262,3 +283,11 @@ void lceFurnaceRemoteSetSlot(int slot, int blockId, int count, int damage) {
     s_screen.remoteSetSlot(slot, blockId, count, damage);
 }
 void lceFurnaceRemoteClearSlot(int slot) { lceFurnaceRemoteSetSlot(slot, -1, 0, 0); }
+
+void lceFurnaceRemoteSetProperty(int property, int value) {
+    if (!s_remote || !g_furnaceOpen) return;
+    if (property == 0) s_remote_burn = value;
+    else if (property == 1) s_remote_burn_max = value > 0 ? value : 200;
+    else if (property == 2) s_remote_cook = value;
+    else if (property == 3) s_remote_cook_max = value > 0 ? value : 200;
+}

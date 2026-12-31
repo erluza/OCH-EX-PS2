@@ -661,6 +661,13 @@ static void netRemoteFrame() {
     och::net::proto47::SetSlotPacket spk;
     while (rc.pop_set_slot(&spk)) netApplyRemoteSlot(p, spk.window_id, spk.slot, spk.data, rc.active_window_slots());
 
+    och::net::proto47::WindowPropertyPacket wpp;
+    while (rc.pop_window_property(&wpp)) {
+        if (lceFurnaceRemoteIsOpen() && wpp.window_id == lceFurnaceRemoteWindowId()) {
+            lceFurnaceRemoteSetProperty(wpp.property, wpp.value);
+        }
+    }
+
     std::uint8_t heldSlot = 0;
     if (rc.take_held_item_change(&heldSlot) && p->inventory && heldSlot < 9) {
         p->inventory->selected = static_cast<int>(heldSlot);
