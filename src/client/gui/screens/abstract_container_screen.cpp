@@ -301,6 +301,9 @@ void LceContainerScreen::pointAt(int grid, int cx, int cy) {
 void LceContainerScreen::click(int slot, int button, bool quick) {
     const bool valid = slot >= 0 && slot < menu.count;
     const int colour = valid ? menu.slots[slot].customColor : -1, id = valid ? menu.slots[slot].id : 0;
+    static int s_lastSlot = -9999;
+    static int s_lastBtn = -1;
+    static int s_lastTicks = -1000;
     if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
         och::net::proto47::SlotData clicked;
         if (valid && menu.slots[slot].id != 0 && menu.slots[slot].count > 0) {
@@ -312,11 +315,20 @@ void LceContainerScreen::click(int slot, int button, bool quick) {
             clicked.count = 0;
             clicked.damage = 0;
         }
-        const std::uint8_t mode = quick ? 1 : 0;
+        std::uint8_t mode = quick ? 1 : 0;
         const std::uint8_t btn = button ? 1 : 0;
+        // Double-click (mode 6, button 0) for quick pickup on repeated left click.
+        if (!quick && button == 0 && valid && slot == s_lastSlot && s_lastBtn == 0 && (inputTicks - s_lastTicks) <= 12) {
+            mode = 6;
+        }
+        s_lastSlot = valid ? slot : -999;
+        s_lastBtn = button;
+        s_lastTicks = inputTicks;
         const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
         const std::int16_t protoSlot = valid ? static_cast<std::int16_t>(slot) : static_cast<std::int16_t>(-999);
         och::net::RemoteClient::instance().send_click_window(wid, protoSlot, btn, mode, clicked);
+    } else {
+        s_lastSlot = -9999; s_lastBtn = -1; s_lastTicks = -1000;
     }
     menu.clicked(slot, button, quick);
     if (valid && menu.slots[slot].id == id && menu.slots[slot].customColor != colour) achievementsOnDyed(id);
