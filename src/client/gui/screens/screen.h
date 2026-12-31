@@ -71,6 +71,14 @@ unsigned char lceRemoteCraftWindowId();
 void lceRemoteCraftSetSlot(int slot, int blockId, int count, int damage);
 void lceRemoteCraftClearSlot(int slot);
 
+void lceBrewingOpenRemote(unsigned char windowId, const char* title);
+void lceBrewingRemoteClose(unsigned char windowId);
+bool lceBrewingRemoteIsOpen();
+unsigned char lceBrewingRemoteWindowId();
+void lceBrewingRemoteSetSlot(int slot, int blockId, int count, int damage);
+void lceBrewingRemoteClearSlot(int slot);
+void lceBrewingRemoteSetProperty(int property, int value);
+
 Screen& lceTradingScreen();
 void lceTradingRemoved();
 Screen& inBedScreen();

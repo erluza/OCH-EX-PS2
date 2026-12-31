@@ -1,6 +1,7 @@
 
 #include "client/achievements.h"
 #include <cmath>
+#include <cstdint>
 
 #include "client/gui/screens/abstract_container_screen.h"
 #if defined(PLATFORM_3DS)
@@ -68,6 +69,10 @@ static const int INGREDIENT_SLOT_DOWN_OFFSET = 5;
 
 static BrewingStandTileEntity* s_stand = nullptr;
 static int s_bx, s_by, s_bz;
+static bool s_remote = false;
+static unsigned char s_remote_window_id = 0;
+static ItemInstance s_remote_slots[4];
+static int s_remote_brew_time = 0;
 
 static Texture s_art;
 static signed char s_artState = 0;
@@ -77,10 +82,26 @@ struct LceBrewingScreen : LceContainerScreen {
         : LceContainerScreen(220.0f, 245.0f, kGrids, 6, G_INV, G_USE, G_USE) { LARGE(176.0f, 166.0f, kGridsLarge); }
 
     void initMenu(ContainerMenu& m) { brewingMenuInit(m); }
+    void remoteSetSlot(int slot, int blockId, int count, int damage) {
+        if (slot >= 0 && slot < 4) {
+            if (blockId < 0 || count <= 0) s_remote_slots[slot].setNull();
+            else s_remote_slots[slot] = ItemInstance(static_cast<short>(blockId), static_cast<short>(count), static_cast<short>(damage));
+        }
+        if (slot < 0 || slot >= menu.count) return;
+        if (blockId < 0 || count <= 0) { menu.slots[slot].setNull(); return; }
+        menu.slots[slot] = ItemInstance(static_cast<short>(blockId), static_cast<short>(count), static_cast<short>(damage));
+    }
     int tutorialState() const { return HINT_STATE_BREWING; }
-    void setClosed() { s_stand = nullptr; }
+    void setClosed() {
+        s_stand = nullptr;
+        s_remote = false;
+        s_remote_window_id = 0;
+        s_remote_brew_time = 0;
+        for (int i = 0; i < 4; ++i) s_remote_slots[i].setNull();
+    }
 
     bool valid() {
+        if (s_remote) return LceContainerScreen::s_open == this;
         if (!s_stand) return false;
         if (g_level.getTileEntity(s_bx, s_by, s_bz) != s_stand) { s_stand = nullptr; return false; }
         return s_stand->stillValid(g_level.player);
@@ -144,12 +165,21 @@ struct LceBrewingScreen : LceContainerScreen {
     }
 
     void loadOwn() {
+        if (s_remote) {
+            for (int i = 0; i < 4 && i < menu.count; ++i) {
+                menu.slots[i] = s_remote_slots[i];
+                if (menu.slots[i].isNull()) menu.slots[i].setNull();
+            }
+            return;
+        }
+        if (!s_stand) return;
         for (int i = BREW_BOTTLE_START; i <= BREW_INGREDIENT; ++i) {
             menu.slots[i] = s_stand->items[i];
             if (menu.slots[i].isNull()) menu.slots[i].setNull();
         }
     }
     void writeOwn(int i) {
+        if (s_remote || !s_stand) return;
         ItemInstance now = menu.slots[i];
         s_stand->setItem(i, now.isNull() ? nullptr : &now);
     }
@@ -165,7 +195,7 @@ struct LceBrewingScreen : LceContainerScreen {
         drawGridLabel(s, G_INV, "Inventory");
         if (s_artState == 0) s_artState = textureLoad16("data/images/gui/brewing.png", &s_art, TEX_FMT_5551) ? 1 : -1;
 #if defined(PLATFORM_3DS)
-        const int left = s_stand->getBrewTime();
+        const int left = s_remote ? s_remote_brew_time : (s_stand ? s_stand->getBrewTime() : 0);
 
         static const float kPipe[7][4] = { { 122, 75, 56, 6 }, { 173, 56, 6, 25 }, { 173, 56, 46, 6 }, { 122, 84, 61, 6 },
                                            { 122, 94, 56, 6 }, { 172, 94, 6, 24 }, { 172, 112, 47, 6 } };
@@ -190,7 +220,7 @@ struct LceBrewingScreen : LceContainerScreen {
 
         const float ax = floorf(px0 + ARROW_X), ay = floorf(py0 + ARROW_Y);
         spriteDraw(&s_art, ax, ay, 18.0f * AK, 56.0f * AK, 130.0f, 0.0f, 18.0f, 56.0f, 0xFFFFFFFFu);
-        const int brewTime = s_stand->getBrewTime();
+        const int brewTime = s_remote ? s_remote_brew_time : (s_stand ? s_stand->getBrewTime() : 0);
         if (brewTime > 0) {
             const int total = PotionBrewing::BREWING_TIME_SECONDS * 20;
             int h = (int)(56.0f * (total - brewTime) / total + 0.5f);
@@ -213,6 +243,40 @@ void guiOpenBrewingStand(BrewingStandTileEntity* te) {
     if (!te) return;
     s_stand = te;
     s_bx = te->x; s_by = te->y; s_bz = te->z;
+    s_remote = false;
+    s_remote_window_id = 0;
+    s_remote_brew_time = 0;
     s_screen.openAsBlockScreen();
     uiSound(UI_SFX_PRESS);
+}
+
+void lceBrewingOpenRemote(unsigned char windowId, const char* /*title*/) {
+    s_stand = nullptr;
+    s_remote = true;
+    s_remote_window_id = windowId;
+    s_remote_brew_time = 0;
+    for (int i = 0; i < 4; ++i) s_remote_slots[i].setNull();
+    s_screen.openAsBlockScreen();
+}
+
+void lceBrewingRemoteClose(unsigned char windowId) {
+    if (!s_remote || s_remote_window_id != windowId) return;
+    s_screen.removed();
+    s_stand = nullptr;
+    s_remote = false;
+    s_remote_window_id = 0;
+    s_remote_brew_time = 0;
+}
+
+bool lceBrewingRemoteIsOpen() { return s_remote && LceContainerScreen::s_open == &s_screen; }
+unsigned char lceBrewingRemoteWindowId() { return s_remote_window_id; }
+
+void lceBrewingRemoteSetSlot(int slot, int blockId, int count, int damage) {
+    if (!s_remote) return;
+    s_screen.remoteSetSlot(slot, blockId, count, damage);
+}
+void lceBrewingRemoteClearSlot(int slot) { lceBrewingRemoteSetSlot(slot, -1, 0, 0); }
+void lceBrewingRemoteSetProperty(int property, int value) {
+    if (!s_remote) return;
+    if (property == 0) s_remote_brew_time = value;
 }

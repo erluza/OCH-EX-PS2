@@ -487,7 +487,8 @@ static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
         const bool chestRemote = lceChestRemoteIsOpen() && windowId == (int)lceChestRemoteWindowId() && containerSlots > 0;
         const bool furnaceRemote = lceFurnaceRemoteIsOpen() && windowId == (int)lceFurnaceRemoteWindowId() && containerSlots > 0;
         const bool craftRemote = lceRemoteCraftIsOpen() && windowId == (int)lceRemoteCraftWindowId() && containerSlots > 0;
-        if (chestRemote || furnaceRemote || craftRemote) {
+        const bool brewRemote = lceBrewingRemoteIsOpen() && windowId == (int)lceBrewingRemoteWindowId() && containerSlots > 0;
+        if (chestRemote || furnaceRemote || craftRemote || brewRemote) {
             if (slotId >= 0 && slotId < containerSlots) {
                 const bool empty = (data.block_id < 0 || data.count == 0);
                 if (chestRemote) {
@@ -496,9 +497,12 @@ static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
                 } else if (furnaceRemote) {
                     if (empty) lceFurnaceRemoteClearSlot(slotId);
                     else lceFurnaceRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
-                } else {
+                } else if (craftRemote) {
                     if (empty) lceRemoteCraftClearSlot(slotId);
                     else lceRemoteCraftSetSlot(slotId, data.block_id, data.count, data.damage);
+                } else {
+                    if (empty) lceBrewingRemoteClearSlot(slotId);
+                    else lceBrewingRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
                 }
                 return;
             }
@@ -544,6 +548,8 @@ static void netApplyRemoteWindowItems(LocalPlayer* p,
         for (int i = 0; i < containerSlots; ++i) lceFurnaceRemoteClearSlot(i);
     } else if (lceRemoteCraftIsOpen() && pkt.window_id == lceRemoteCraftWindowId() && containerSlots > 0) {
         for (int i = 0; i < containerSlots; ++i) lceRemoteCraftClearSlot(i);
+    } else if (lceBrewingRemoteIsOpen() && pkt.window_id == lceBrewingRemoteWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceBrewingRemoteClearSlot(i);
     }
     for (std::size_t i = 0; i < pkt.slots.size(); ++i)
         netApplyRemoteSlot(p, pkt.window_id, static_cast<int>(i), pkt.slots[i], containerSlots);
@@ -631,12 +637,15 @@ static void netRemoteFrame() {
         if (lceChestRemoteIsOpen()) lceChestRemoteClose(lceChestRemoteWindowId());
         if (lceFurnaceRemoteIsOpen()) lceFurnaceRemoteClose(lceFurnaceRemoteWindowId());
         if (lceRemoteCraftIsOpen()) lceRemoteCraftClose(lceRemoteCraftWindowId());
+        if (lceBrewingRemoteIsOpen()) lceBrewingRemoteClose(lceBrewingRemoteWindowId());
         if (chestLike) {
             lceChestOpenRemote(ow.title.c_str(), static_cast<int>(ow.slot_count), ow.window_id);
         } else if (t == "minecraft:furnace") {
             lceFurnaceOpenRemote(ow.window_id, ow.title.c_str());
         } else if (t == "minecraft:crafting_table") {
             lceRemoteCraftOpen(ow.window_id, ow.title.c_str());
+        } else if (t == "minecraft:brewing_stand") {
+            lceBrewingOpenRemote(ow.window_id, ow.title.c_str());
         }
         // Other window types (enchant, anvil, beacon, brewing, villager)
         // are not wired yet; they remain tracked for S30/S2F player-inventory sync.
@@ -653,6 +662,9 @@ static void netRemoteFrame() {
         if (lceRemoteCraftIsOpen() && lceRemoteCraftWindowId() == closedWindow) {
             lceRemoteCraftClose(closedWindow);
         }
+        if (lceBrewingRemoteIsOpen() && lceBrewingRemoteWindowId() == closedWindow) {
+            lceBrewingRemoteClose(closedWindow);
+        }
     }
 
     och::net::proto47::WindowItemsPacket wpk;
@@ -665,6 +677,8 @@ static void netRemoteFrame() {
     while (rc.pop_window_property(&wpp)) {
         if (lceFurnaceRemoteIsOpen() && wpp.window_id == lceFurnaceRemoteWindowId()) {
             lceFurnaceRemoteSetProperty(wpp.property, wpp.value);
+        } else if (lceBrewingRemoteIsOpen() && wpp.window_id == lceBrewingRemoteWindowId()) {
+            lceBrewingRemoteSetProperty(wpp.property, wpp.value);
         }
     }
 
