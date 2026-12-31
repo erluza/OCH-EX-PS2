@@ -31,6 +31,7 @@ enum class ServerboundId : std::int32_t {
     play_player_digging = 0x07,
     play_block_placement = 0x08,
     play_held_item_change = 0x09,
+    play_entity_action = 0x0B,
     play_click_window = 0x0E,
     play_close_window = 0x0D,
     play_confirm_transaction = 0x0F,
@@ -375,6 +376,7 @@ std::vector<std::uint8_t> encode_held_item_change(std::int16_t slot);
 std::vector<std::uint8_t> encode_close_window(std::uint8_t window_id);
 std::vector<std::uint8_t> encode_confirm_transaction(const ConfirmTransactionPacket& pkt);
 std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt);
+std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data = 0);
 
 // Decoders (operate on packet payload AFTER VarInt length and VarInt packet_id)
 ReadResult<std::string> decode_status_response(ByteReader& r) noexcept;

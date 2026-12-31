@@ -615,6 +615,18 @@ static void netRemoteFrame() {
         }
     }
 
+    // Report sprint state (C0B) when it changes.
+    static int s_lastRemoteSprinting = -1;
+    if (!rc.stats().joined) {
+        s_lastRemoteSprinting = -1;
+    } else {
+        const int sprinting = p->isSprinting() ? 1 : 0;
+        if (sprinting != s_lastRemoteSprinting) {
+            s_lastRemoteSprinting = sprinting;
+            rc.send_entity_action(sprinting ? 3 : 4, 0);
+        }
+    }
+
     // Current pose in the controller's space: feet Y and ENGINE rotations
     // (xRot positive looks up; the controller flips pitch for the protocol).
     och::net::MotionPose pose;

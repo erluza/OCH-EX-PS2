@@ -558,6 +558,12 @@ void RemoteClient::send_click_window(std::uint8_t window_id, std::int16_t slot,
         stats_.last_error = session_.last_error();
 }
 
+void RemoteClient::send_entity_action(std::int32_t action, std::int32_t aux_data) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+    if (session_.send_framed(proto47::encode_entity_action(session_.entity_id(), action, aux_data)) != proto47::SessionStatus::ok)
+        stats_.last_error = session_.last_error();
+}
+
 bool RemoteClient::pop_chat(std::string* out) {
     if (chat_queue_.empty()) return false;
     if (out != nullptr) *out = std::move(chat_queue_.front());

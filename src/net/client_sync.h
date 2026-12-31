@@ -163,6 +163,9 @@ public:
                            std::uint8_t button, std::uint8_t mode,
                            const proto47::SlotData& clicked = {});
 
+    // Sends C0B Entity Action.
+    void send_entity_action(std::int32_t action, std::int32_t aux_data = 0);
+
     // Pops one plain-text chat line, one newest health update, or one respawn
     // boundary observed since the previous frame.
     bool pop_chat(std::string* out);

@@ -503,6 +503,14 @@ std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt) {
     return frame_packet(static_cast<std::int32_t>(ServerboundId::play_click_window), w);
 }
 
+std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data) {
+    ByteWriter w(16U);
+    w.write_varint(entity_id);
+    w.write_varint(action);
+    w.write_varint(aux_data);
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_entity_action), w);
+}
+
 ReadResult<std::string> decode_status_response(ByteReader& r) noexcept {
     return r.read_string();
 }
