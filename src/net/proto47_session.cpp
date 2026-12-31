@@ -552,6 +552,12 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             SessionEvent ev; ev.kind = SessionEventKind::window_items; ev.windowItems = std::move(w.value); push_event(std::move(ev));
             return SessionStatus::ok;
         }
+        case 0x31: {  // Window Property
+            const auto wp = decode_window_property(reader);
+            if (!wp.ok()) { last_error_ = "bad window property"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::window_property; ev.windowProperty = wp.value; push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
         case 0x2D: { // Open Window
             const auto w = decode_open_window(reader);
             if (!w.ok()) { last_error_ = "bad open window"; return SessionStatus::protocol_error; }

@@ -396,6 +396,13 @@ struct CloseWindowPacket {
     std::uint8_t window_id{0};
 };
 
+// S31 Window Property.
+struct WindowPropertyPacket {
+    std::uint8_t window_id{0};
+    std::int16_t property{0};
+    std::int16_t value{0};
+};
+
 // Encoders (produce complete framed packets ready for ITransport::send_all)
 std::vector<std::uint8_t> encode_handshake(const HandshakePacket& pkt);
 std::vector<std::uint8_t> encode_status_request();
@@ -437,6 +444,7 @@ ReadResult<PlayerAbilitiesPacket> decode_player_abilities(ByteReader& r) noexcep
 ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) noexcept;
 ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept;
 ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept;
+ReadResult<WindowPropertyPacket> decode_window_property(ByteReader& r) noexcept;
 ReadResult<HeldItemChangePacket> decode_held_item_change(ByteReader& r) noexcept;
 ReadResult<SpawnPlayerPacket> decode_spawn_player(ByteReader& r) noexcept;
 ReadResult<SpawnObjectPacket> decode_spawn_object(ByteReader& r) noexcept;

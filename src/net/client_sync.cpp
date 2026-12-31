@@ -154,6 +154,7 @@ void RemoteClient::configure(const RemoteClientConfig& config) {
     close_window_dirty_ = false;
     pending_close_window_id_ = 0;
     pending_open_window_ = proto47::OpenWindowPacket{};
+    window_property_queue_.clear();
     clear_remote_entities();
     remote_player_names_.clear();
     active_window_id_ = 0;
@@ -193,6 +194,7 @@ void RemoteClient::shutdown() {
     close_window_dirty_ = false;
     pending_close_window_id_ = 0;
     pending_open_window_ = proto47::OpenWindowPacket{};
+    window_property_queue_.clear();
     clear_remote_entities();
     remote_player_names_.clear();
     active_window_id_ = 0;
@@ -274,6 +276,9 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             pending_abilities_ = ev.abilities; abilities_dirty_ = true; break;
         case proto47::SessionEventKind::window_items:
             pending_window_items_ = ev.windowItems; window_items_dirty_ = true; break;
+        case proto47::SessionEventKind::window_property:
+            if (window_property_queue_.size() < 256) window_property_queue_.push_back(ev.windowProperty);
+            break;
         case proto47::SessionEventKind::set_slot:
             slot_queue_.push_back(ev.slot); break;
         case proto47::SessionEventKind::held_item_change:
@@ -687,6 +692,13 @@ bool RemoteClient::take_close_window(std::uint8_t* window_id) {
     if (!close_window_dirty_) return false;
     close_window_dirty_ = false;
     if (window_id) *window_id = pending_close_window_id_;
+    return true;
+}
+
+bool RemoteClient::pop_window_property(proto47::WindowPropertyPacket* out) {
+    if (window_property_queue_.empty()) return false;
+    if (out) *out = window_property_queue_.front();
+    window_property_queue_.erase(window_property_queue_.begin());
     return true;
 }
 

@@ -883,6 +883,17 @@ ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept {
     return {pkt, WireError::ok};
 }
 
+ReadResult<WindowPropertyPacket> decode_window_property(ByteReader& r) noexcept {
+    WindowPropertyPacket pkt{};
+    const auto wid = r.read_u8(); if (!wid.ok()) return {pkt, wid.error};
+    const auto prop = r.read_i16(); if (!prop.ok()) return {pkt, prop.error};
+    const auto val = r.read_i16(); if (!val.ok()) return {pkt, val.error};
+    pkt.window_id = wid.value;
+    pkt.property = prop.value;
+    pkt.value = val.value;
+    return {pkt, WireError::ok};
+}
+
 ReadResult<HeldItemChangePacket> decode_held_item_change(ByteReader& r) noexcept {
     HeldItemChangePacket pkt{};
     const auto slot = r.read_u8();

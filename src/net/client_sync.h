@@ -180,6 +180,7 @@ public:
     bool take_game_state(proto47::ChangeGameStatePacket* out);
     bool take_open_window(proto47::OpenWindowPacket* out);
     bool take_close_window(std::uint8_t* window_id);
+    bool pop_window_property(proto47::WindowPropertyPacket* out);
 
     std::uint8_t active_window_id() const { return active_window_id_; }
     std::uint8_t active_window_slots() const { return active_window_slots_; }
@@ -239,6 +240,7 @@ private:
     bool open_window_dirty_{false};
     std::uint8_t pending_close_window_id_{0};
     bool close_window_dirty_{false};
+    std::vector<proto47::WindowPropertyPacket> window_property_queue_{};
 
     std::unordered_map<std::int32_t, ::Entity*> remote_entities_{};
     std::unordered_map<std::string, std::string> remote_player_names_{};

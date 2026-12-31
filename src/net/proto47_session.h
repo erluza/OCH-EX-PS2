@@ -65,6 +65,7 @@ enum class SessionEventKind : std::uint8_t {
     player_list_item,
     open_window,
     close_window,
+    window_property,
     change_game_state,
     disconnected,
 };
@@ -114,6 +115,7 @@ struct SessionEvent {
     PlayerListItemPacket playerList{};
     OpenWindowPacket openWindow{};
     CloseWindowPacket closeWindow{};
+    WindowPropertyPacket windowProperty{};
     ChangeGameStatePacket gameState{};
 };
 
