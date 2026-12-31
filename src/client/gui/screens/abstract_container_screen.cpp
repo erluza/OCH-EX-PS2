@@ -257,10 +257,20 @@ LceContainerScreen* LceContainerScreen::s_open = 0;
 void LceContainerScreen::removed() {
     if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
         const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
-        if (wid != 0) och::net::RemoteClient::instance().send_close_window(wid);
-    }
-    if (g_level.player && !menu.carried.isNull())
+        if (wid != 0) {
+            if (!menu.carried.isNull()) {
+                och::net::proto47::SlotData clicked;
+                clicked.block_id = static_cast<std::int16_t>(menu.carried.id);
+                clicked.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
+                clicked.damage = static_cast<std::uint16_t>(menu.carried.data);
+                // Drop carried stack outside (mode 4, button 1) before closing.
+                och::net::RemoteClient::instance().send_click_window(wid, -999, 1, 4, clicked);
+            }
+            och::net::RemoteClient::instance().send_close_window(wid);
+        }
+    } else if (g_level.player && !menu.carried.isNull()) {
         g_level.player->drop(new ItemInstance(menu.carried));
+    }
     menu.carried.setNull();
     active = false;
 }
@@ -442,6 +452,14 @@ void LceContainerScreen::stowCarried() {
     if (menu.carried.isNull()) return;
     ItemInstance left = menu.carried;
     menu.carried.setNull();
+    if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
+        och::net::proto47::SlotData clicked;
+        clicked.block_id = static_cast<std::int16_t>(left.id);
+        clicked.count = static_cast<std::uint8_t>(left.count > 255 ? 255 : left.count);
+        clicked.damage = static_cast<std::uint16_t>(left.data);
+        och::net::RemoteClient::instance().send_click_window(och::net::RemoteClient::instance().active_window_id(), -999, 1, 4, clicked);
+        return;
+    }
     if (!g_level.player->inventory->add(left)) g_level.player->drop(new ItemInstance(left));
 }
 #endif
