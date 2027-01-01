@@ -22,7 +22,7 @@ work (Heritage UI, PS2 tuning) targets PlayStation 2.
 | **Android** | ✅ Playable | Android 2.0 and newer, ARM and x86, by touch or with a gamepad |
 | **PC (Linux)** | ✅ Playable | Any machine with OpenGL 2.1 |
 | **Wii** | ✅ Playable | Played on real consoles |
-| **Xbox** (the first one) | ✅ Playable | Played on real consoles, and xemu |
+| **Original Xbox** | ✅ Playable | Played on real consoles, and xemu |
 | **GameCube** | 🚧 Work in progress | Runs on a real GameCube, but not tested much yet |
 | **Nintendo 3DS** | ✅ Playable | Made for the first 3DS and 2DS, not just the New ones. Played on real consoles |
 

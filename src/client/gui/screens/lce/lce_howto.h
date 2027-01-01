@@ -1,5 +1,6 @@
 
 #pragma once
+#include "world/level/local_players.h"
 #if defined(PLATFORM_ANDROID)
 #define PACKS_IN "games/com.mcoldgen/"
 #else
@@ -19,11 +20,41 @@ static const LceHowToTopic kLceHowTo[] = {
       "\n"
       "- Hearts, the experience bar and item numbers no longer vanish for a moment on the Xbox.\n"
       "\n"
+      "- Parts of the world no longer vanish while you stand in a Nether Portal or have Nausea.\n"
+      "\n"
+      "- What you build no longer goes missing when the memory card or USB drive fails for a moment.\n"
+#if defined(PLATFORM_PS2)
+      "\n"
+      "- An internal hard drive no longer keeps the game from starting from a USB drive.\n"
+#endif
+#if defined(PLATFORM_3DS)
+      "\n"
+      "- The game no longer starts with a black screen on a system that has been on for more than half an hour.\n"
+#endif
+      "\n"
+      "- You no longer wake up inside the ground or on the roof after you die.\n"
+      "\n"
+      "- Less stutter when many mobs are after you.\n"
+      "\n"
       "- Zombie Pigmen leave you alone until you hit one of them.\n"
+#if !defined(PLATFORM_PS2) && !defined(PLATFORM_GC)
+      "\n"
+#if defined(PLATFORM_PSP)
+      "- On the PSP-2000 and newer, Ghasts and the Ender Dragon can be seen as far as the View Distance goes.\n"
+#else
+      "- Ghasts and the Ender Dragon can be seen as far as the View Distance goes.\n"
+#endif
+#endif
       "\n"
       "- Distance Fog is thinner and can be turned off. Versions with split screen also have a setting for a smaller crosshair.\n"
       "\n"
       "- In split screen, blocks broken far from the other player disappear at once, and the chat says who joined and who left.\n"
+#if MAX_LOCAL_PLAYERS > 1
+      "\n"
+      "- Split screen runs faster when the two players are apart, most of all on the PlayStation 2.\n"
+#endif
+      "\n"
+      "- With Vertical Split Screen, the button prompts at the bottom are no longer cut off.\n"
       "\n"
       "- On the PlayStation 2, View Distance goes up to Normal. On Android, keep a finger on the screen to throw snowballs, eggs and ender pearls.\n"
       "\n"
