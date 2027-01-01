@@ -222,6 +222,10 @@ std::unique_ptr<ITransport> create_default_transport() {
 
 #include <network.h>
 
+#ifndef POLLOUT
+#define POLLOUT 0x0004
+#endif
+
 namespace och::net {
 
 namespace {
@@ -233,7 +237,7 @@ static bool ensureWiiNet() {
     char localip[16] = {};
     char netmask[16] = {};
     char gateway[16] = {};
-    const s32 rc = if_config(localip, netmask, gateway, TRUE, 20);
+    const s32 rc = if_config(localip, netmask, gateway, true, 20);
     if (rc < 0) return false;
     g_wiiNetReady = true;
     return true;
