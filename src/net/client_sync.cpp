@@ -260,6 +260,8 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
                     stats_.last_error = session_.last_error();
                 }
             }
+            // Identify as a vanilla-compatible client.
+            send_plugin_message_string("MC|Brand", "vanilla");
             break;
 
         case proto47::SessionEventKind::chat:
