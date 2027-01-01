@@ -767,9 +767,33 @@ static void netRemoteFrame() {
 
     // The bootstrap freezes ticks until this first authoritative spawn. Do
     // not send local movement before the server position has been applied.
-    if (g_remoteAwaitingSpawn) {
-        if (gotTeleport) g_remoteAwaitingSpawn = false;
-        return;
+    // Keep frozen until the spawn chunk is resident too; otherwise local
+    // gravity drops the player through not-yet-received remote terrain and the
+    // server kicks for "floating too long" (allow-flight=false default).
+    static bool s_remoteSpawnTeleportSeen = false;
+    static int s_remoteSpawnWaitFrames = 0;
+    if (!g_remoteAwaitingSpawn) {
+        s_remoteSpawnTeleportSeen = false;
+        s_remoteSpawnWaitFrames = 0;
+    } else {
+        if (gotTeleport) s_remoteSpawnTeleportSeen = true;
+        if (s_remoteSpawnTeleportSeen) {
+            const int bx = (int)std::floor(p->x);
+            const int by = (int)std::floor(static_cast<double>(p->y) - p->heightOffset);
+            const int bz = (int)std::floor(p->z);
+            const bool chunkReady = g_level.hasChunksAt(bx, by - 1, bz, bx, by, bz);
+            if (chunkReady || ++s_remoteSpawnWaitFrames > 900) {
+                g_remoteAwaitingSpawn = false;
+                s_remoteSpawnTeleportSeen = false;
+                s_remoteSpawnWaitFrames = 0;
+            } else {
+                // Keep reporting the snapped pose while frozen so the server
+                // doesn't treat silence as floating/stalled movement.
+                rc.report_movement(pose, true, false);
+                return;
+            }
+        }
+        if (g_remoteAwaitingSpawn) return;
     }
 
     // Report the real post-physics pose; the controller throttles to ~20 Hz
