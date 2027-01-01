@@ -10,6 +10,7 @@
 #include "world/item/potion_item.h"
 #include <cstring>
 #include "platform/input.h"
+#include "platform/time.h"
 #include <cmath>
 
 #include "client/gui/screens/abstract_container_screen.h"
@@ -256,17 +257,60 @@ void LceContainerScreen::writeBack() {
 LceContainerScreen* LceContainerScreen::s_open = 0;
 PLAYER_STATE_AS(s_open, LceContainerScreen::s_open)
 
+namespace {
+// The screen whose handleInput() ran most recently. Block containers also
+// publish themselves through s_open; the plain player inventory does not.
+LceContainerScreen* s_activeInput = 0;
+
+och::net::proto47::SlotData remoteEmptySlotData() {
+    och::net::proto47::SlotData d;
+    d.block_id = -1;
+    d.count = 0;
+    d.damage = 0;
+    return d;
+}
+
+och::net::proto47::SlotData remoteSlotData(const ItemInstance& it) {
+    och::net::proto47::SlotData d = remoteEmptySlotData();
+    if (!it.isNull() && it.id != 0 && it.count > 0) {
+        d.block_id = static_cast<std::int16_t>(it.id);
+        d.count = static_cast<std::uint8_t>(it.count > 255 ? 255 : it.count);
+        d.damage = static_cast<std::uint16_t>(it.data);
+    }
+    return d;
+}
+
+// Protocol 47's C0E "clicked item" is the stack returned by the common
+// Container.slotClick() implementation, not always the visible slot stack.
+// Only modes 0/1 on a real slot return that slot's pre-click stack; number-key,
+// middle-clone, drop, drag and double-click packets carry an empty slot, and
+// mode 0 on -999 (outside) also carries empty.
+och::net::proto47::SlotData remoteClickedData(std::uint8_t mode, int slot,
+                                              const ItemInstance& slotItem) {
+    if ((mode == 0 || mode == 1) && slot >= 0 && !slotItem.isNull())
+        return remoteSlotData(slotItem);
+    return remoteEmptySlotData();
+}
+}  // namespace
+
+void LceContainerScreen::setRemoteCarried(int blockId, int count, int damage) {
+    LceContainerScreen* self = (s_open && s_open->active) ? s_open : s_activeInput;
+    if (!self || !self->active) return;
+    if (blockId < 0 || count <= 0) self->menu.carried.setNull();
+    else self->menu.carried = ItemInstance(static_cast<short>(blockId),
+                                          static_cast<short>(count),
+                                          static_cast<short>(damage));
+}
+
 void LceContainerScreen::removed() {
     if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
         const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
         if (wid != 0) {
             if (!menu.carried.isNull()) {
-                och::net::proto47::SlotData clicked;
-                clicked.block_id = static_cast<std::int16_t>(menu.carried.id);
-                clicked.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
-                clicked.damage = static_cast<std::uint16_t>(menu.carried.data);
-                // Drop carried stack outside (mode 4, button 1) before closing.
-                och::net::RemoteClient::instance().send_click_window(wid, -999, 1, 4, clicked);
+                // Left-click outside (-999, mode 0) drops the whole cursor
+                // stack. The packet's clicked item is empty for outside clicks.
+                och::net::RemoteClient::instance().send_click_window(
+                    wid, -999, 0, 0, remoteEmptySlotData());
             }
             och::net::RemoteClient::instance().send_close_window(wid);
         }
@@ -289,6 +333,9 @@ void LceContainerScreen::open() {
     curGrid = startGrid; curX = 0; curY = 0;
     centreOf(startGrid, 0, 0);
     inputTicks = 0; idleSteps = 0; tap = TAP_NO_INPUT;
+    remoteDragArmed = remoteDragDragging = false;
+    remoteDragCount = 0;
+    remoteDragButton = 0;
 #if defined(PLATFORM_ANDROID)
     dragging = dragged = dragOver = false;
 #endif
@@ -305,27 +352,24 @@ void LceContainerScreen::click(int slot, int button, bool quick) {
     const int colour = valid ? menu.slots[slot].customColor : -1, id = valid ? menu.slots[slot].id : 0;
     static int s_lastSlot = -9999;
     static int s_lastBtn = -1;
-    static int s_lastTicks = -1000;
+    static float s_lastTime = -1000.0f;
     if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
-        och::net::proto47::SlotData clicked;
-        if (valid && menu.slots[slot].id != 0 && menu.slots[slot].count > 0) {
-            clicked.block_id = static_cast<std::int16_t>(menu.slots[slot].id);
-            clicked.count = static_cast<std::uint8_t>(menu.slots[slot].count > 255 ? 255 : menu.slots[slot].count);
-            clicked.damage = static_cast<std::uint16_t>(menu.slots[slot].data);
-        } else {
-            clicked.block_id = -1;
-            clicked.count = 0;
-            clicked.damage = 0;
-        }
         std::uint8_t mode = quick ? 1 : 0;
         const std::uint8_t btn = button ? 1 : 0;
-        // Double-click (mode 6, button 0) for quick pickup on repeated left click.
-        if (!quick && button == 0 && valid && slot == s_lastSlot && s_lastBtn == 0 && (inputTicks - s_lastTicks) <= 12) {
+        // Double-click (mode 6, button 0) for quick pickup on repeated left
+        // click. Use wall-clock time: inputTicks is the stick-ramp counter and
+        // is reset every frame for mouse/keyboard input.
+        const float nowClick = nowSeconds();
+        if (!quick && button == 0 && valid && slot == s_lastSlot && s_lastBtn == 0 &&
+            (nowClick - s_lastTime) <= 0.25f) {
             mode = 6;
         }
         s_lastSlot = valid ? slot : -999;
         s_lastBtn = button;
-        s_lastTicks = inputTicks;
+        s_lastTime = nowClick;
+        const och::net::proto47::SlotData clicked =
+            remoteClickedData(mode, valid ? slot : -999,
+                              valid ? menu.slots[slot] : ItemInstance());
         const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
         const std::int16_t protoSlot = valid ? static_cast<std::int16_t>(slot) : static_cast<std::int16_t>(-999);
         och::net::RemoteClient::instance().send_click_window(wid, protoSlot, btn, mode, clicked);
@@ -339,7 +383,7 @@ void LceContainerScreen::click(int slot, int button, bool quick) {
         if (valid && menu.slots[slot].id == id && menu.slots[slot].customColor != colour) achievementsOnDyed(id);
         return; // server will resync; avoid writing remote slots into local inventory
     } else {
-        s_lastSlot = -9999; s_lastBtn = -1; s_lastTicks = -1000;
+        s_lastSlot = -9999; s_lastBtn = -1; s_lastTime = -1000.0f;
     }
     menu.clicked(slot, button, quick);
     if (valid && menu.slots[slot].id == id && menu.slots[slot].customColor != colour) achievementsOnDyed(id);
@@ -476,11 +520,11 @@ void LceContainerScreen::stowCarried() {
     ItemInstance left = menu.carried;
     menu.carried.setNull();
     if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
-        och::net::proto47::SlotData clicked;
-        clicked.block_id = static_cast<std::int16_t>(left.id);
-        clicked.count = static_cast<std::uint8_t>(left.count > 255 ? 255 : left.count);
-        clicked.damage = static_cast<std::uint16_t>(left.data);
-        och::net::RemoteClient::instance().send_click_window(och::net::RemoteClient::instance().active_window_id(), -999, 1, 4, clicked);
+        // Outside left-click drops the whole carried stack; C0E clicked item
+        // is empty for slot -999.
+        och::net::RemoteClient::instance().send_click_window(
+            och::net::RemoteClient::instance().active_window_id(),
+            -999, 0, 0, remoteEmptySlotData());
         return;
     }
     if (!g_level.player->inventory->add(left)) g_level.player->drop(new ItemInstance(left));
@@ -617,14 +661,9 @@ void LceContainerScreen::touchPointer() {
             if (to >= 0) dragDrop(to);
             else if (outsidePanel(ptrX, ptrY)) {
                 if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
-                    och::net::proto47::SlotData carried;
-                    if (!menu.carried.isNull()) {
-                        carried.block_id = static_cast<std::int16_t>(menu.carried.id);
-                        carried.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
-                        carried.damage = static_cast<std::uint16_t>(menu.carried.data);
-                    } else { carried.block_id = -1; carried.count = 0; carried.damage = 0; }
                     const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
-                    och::net::RemoteClient::instance().send_click_window(wid, -999, 0, 0, carried);
+                    och::net::RemoteClient::instance().send_click_window(
+                        wid, -999, 0, 0, remoteEmptySlotData());
                 } else {
                     ItemInstance d = menu.clickedOutside(0);
                     if (!d.isNull()) g_level.player->drop(new ItemInstance(d));
@@ -644,6 +683,7 @@ void LceContainerScreen::handleInput(MenuState& s, unsigned int pressed, unsigne
     if (!g_level.player || !valid()) { removed(); setClosed(); if (s_open == this) s_open = 0; return; }
     open();
     load();
+    s_activeInput = this;
 
     if (pressed & BTN_UP)    tap = TAP_UP;
     if (pressed & BTN_DOWN)  tap = TAP_DOWN;
@@ -667,41 +707,24 @@ void LceContainerScreen::handleInput(MenuState& s, unsigned int pressed, unsigne
     for (int i = 0; i < g_renderer.FrameSteps(); ++i) pointerTick();
 
 #if defined(PLATFORM_PC)
-    // Keyboard-only container actions from Java Edition: Q drops the hovered
-    // stack item and number keys swap the hovered slot with the hotbar. The
-    // generic gamepad path below only knows pick/quick-move/close.
+    // Keyboard/mouse container actions beyond the gamepad pick/quick/close
+    // path: Q drop, number-key swap, creative middle-clone and mode-5 drag.
     if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
         InputPcExtra pc;
         inputPcTake(&pc);
         const int keySlot = slotUnder(ptrX, ptrY, 0, 0, 0);
         const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
-        auto remoteSlotData = [&](int slot) {
-            och::net::proto47::SlotData data;
-            if (slot >= 0 && slot < menu.count && !menu.slots[slot].isNull()) {
-                const ItemInstance& it = menu.slots[slot];
-                data.block_id = static_cast<std::int16_t>(it.id);
-                data.count = static_cast<std::uint8_t>(it.count > 255 ? 255 : it.count);
-                data.damage = static_cast<std::uint16_t>(it.data);
-            } else {
-                data.block_id = -1;
-                data.count = 0;
-                data.damage = 0;
-            }
-            return data;
-        };
 
         if (pc.dropPressed) {
             if (keySlot >= 0) {
-                // Mode 4: drop one item from the hovered slot.
+                // Mode 4: drop one item from the hovered slot. The clicked-item
+                // field is empty for drop mode.
                 och::net::RemoteClient::instance().send_click_window(
-                    wid, static_cast<std::int16_t>(keySlot), 0, 4, remoteSlotData(keySlot));
+                    wid, static_cast<std::int16_t>(keySlot), 0, 4, remoteEmptySlotData());
             } else if (!menu.carried.isNull()) {
-                // Cursor is carrying a stack: drop it outside the window.
-                och::net::proto47::SlotData carried;
-                carried.block_id = static_cast<std::int16_t>(menu.carried.id);
-                carried.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
-                carried.damage = static_cast<std::uint16_t>(menu.carried.data);
-                och::net::RemoteClient::instance().send_click_window(wid, -999, 0, 0, carried);
+                // Cursor is carrying a stack: left-click outside drops it all.
+                och::net::RemoteClient::instance().send_click_window(
+                    wid, -999, 0, 0, remoteEmptySlotData());
             }
             // Q is also mapped to Back by the PC input layer; consume it here
             // so dropping does not close the container.
@@ -709,11 +732,103 @@ void LceContainerScreen::handleInput(MenuState& s, unsigned int pressed, unsigne
         }
 
         if (pc.slotSet >= 0 && keySlot >= 0) {
-            // Mode 2: swap hovered slot with hotbar slot pc.slotSet.
+            // Mode 2: swap hovered slot with hotbar slot pc.slotSet. The
+            // returned slotClick() stack is null for number-key mode.
             och::net::RemoteClient::instance().send_click_window(
                 wid, static_cast<std::int16_t>(keySlot),
-                static_cast<std::uint8_t>(pc.slotSet), 2, remoteSlotData(keySlot));
+                static_cast<std::uint8_t>(pc.slotSet), 2, remoteEmptySlotData());
             return;
+        }
+
+        // Mode 3: creative middle-click clone in an open non-player container.
+        // The player-inventory/creative screen has its own local palette path.
+        if (pc.mouseMiddlePressed && wid != 0 && keySlot >= 0 &&
+            keySlot < menu.count &&
+            g_level.player->inventory && g_level.player->inventory->isCreative()) {
+            och::net::RemoteClient::instance().send_click_window(
+                wid, static_cast<std::int16_t>(keySlot), 2, 3, remoteEmptySlotData());
+            return;
+        }
+
+        // Mode 5 drag state machine. A press while carrying starts a possible
+        // drag; the release either sends start/add.../end packets or, if the
+        // pointer never moved over a slot, performs the deferred normal click.
+        if (wid != 0 && (pc.mouseLeftPressed || pc.mouseRightPressed) &&
+            !(pressed & BTN_TRIANGLE) && !menu.carried.isNull()) {
+            remoteDragArmed = true;
+            remoteDragDragging = false;
+            remoteDragButton = pc.mouseRightPressed ? 1 : 0;
+            remoteDragCount = 0;
+            remoteDragStartX = ptrX;
+            remoteDragStartY = ptrY;
+            return;
+        }
+
+        if (remoteDragArmed && wid != 0) {
+            const bool buttonDown = remoteDragButton == 0 ? pc.mouseLeftDown : pc.mouseRightDown;
+            const bool buttonReleased = remoteDragButton == 0 ? pc.mouseLeftReleased
+                                                              : pc.mouseRightReleased;
+            if (buttonDown) {
+                const float dx = ptrX - remoteDragStartX;
+                const float dy = ptrY - remoteDragStartY;
+                if (!remoteDragDragging && dx * dx + dy * dy >= 4.0f)
+                    remoteDragDragging = true;
+
+                if (remoteDragDragging) {
+                    const int dragSlot = slotUnder(ptrX, ptrY, 0, 0, 0);
+                    bool eligible = dragSlot >= 0 && dragSlot < menu.count &&
+                                    !menu.carried.isNull() &&
+                                    menu.mayPlace(dragSlot, menu.carried);
+                    if (eligible) {
+                        const ItemInstance& target = menu.slots[dragSlot];
+                        if (!target.isNull() &&
+                            (!target.matches(&menu.carried) ||
+                             target.count >= menu.slotMax(dragSlot))) {
+                            eligible = false;
+                        }
+                    }
+                    if (eligible) {
+                        bool already = false;
+                        for (int i = 0; i < remoteDragCount; ++i)
+                            if (remoteDragSlots[i] == dragSlot) { already = true; break; }
+                        if (!already && remoteDragCount < ContainerMenu::MAX_SLOTS)
+                            remoteDragSlots[remoteDragCount++] = dragSlot;
+                    }
+                }
+            }
+
+            if (buttonReleased || !buttonDown) {
+                if (remoteDragCount > 0) {
+                    const std::uint8_t startButton = remoteDragButton == 0 ? 0 : 4;
+                    const std::uint8_t addButton   = remoteDragButton == 0 ? 1 : 5;
+                    const std::uint8_t endButton   = remoteDragButton == 0 ? 2 : 6;
+                    och::net::RemoteClient& rc = och::net::RemoteClient::instance();
+                    rc.send_click_window(wid, -999, startButton, 5, remoteEmptySlotData());
+                    for (int i = 0; i < remoteDragCount; ++i) {
+                        rc.send_click_window(wid,
+                                             static_cast<std::int16_t>(remoteDragSlots[i]),
+                                             addButton, 5, remoteEmptySlotData());
+                    }
+                    rc.send_click_window(wid, -999, endButton, 5, remoteEmptySlotData());
+                } else {
+                    // A click without a drag was deferred at press time.
+                    const int under = slotUnder(ptrX, ptrY, 0, 0, 0);
+                    const int button = remoteDragButton;
+                    if (outsidePanel(ptrX, ptrY)) {
+                        och::net::RemoteClient::instance().send_click_window(
+                            wid, -999, static_cast<std::uint8_t>(button), 0,
+                            remoteEmptySlotData());
+                    } else if (under >= 0) {
+                        click(under, button, false);
+                    } else {
+                        clickPanel(ptrX, ptrY, button, false);
+                    }
+                }
+                remoteDragArmed = false;
+                remoteDragDragging = false;
+                remoteDragCount = 0;
+                return;
+            }
         }
     }
 #endif
@@ -729,16 +844,11 @@ void LceContainerScreen::handleInput(MenuState& s, unsigned int pressed, unsigne
 
         } else if (outsidePanel(ptrX, ptrY)) {
             if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
-                och::net::proto47::SlotData carried;
-                if (!menu.carried.isNull()) {
-                    carried.block_id = static_cast<std::int16_t>(menu.carried.id);
-                    carried.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
-                    carried.damage = static_cast<std::uint16_t>(menu.carried.data);
-                } else {
-                    carried.block_id = -1; carried.count = 0; carried.damage = 0;
-                }
                 const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
-                och::net::RemoteClient::instance().send_click_window(wid, -999, static_cast<std::uint8_t>(button), 0, carried);
+                // Outside clicks use slot -999 and an empty clicked-item slot;
+                // button 0 drops the whole cursor stack, button 1 drops one.
+                och::net::RemoteClient::instance().send_click_window(
+                    wid, -999, static_cast<std::uint8_t>(button), 0, remoteEmptySlotData());
             } else {
                 ItemInstance d = menu.clickedOutside(button);
                 if (!d.isNull()) g_level.player->drop(new ItemInstance(d));

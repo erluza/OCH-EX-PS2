@@ -161,7 +161,7 @@ void RemoteClient::configure(const RemoteClientConfig& config) {
     active_window_slots_ = 0;
     active_window_type_.clear();
     active_window_title_.clear();
-    next_action_id_ = 1;
+    for (int i = 0; i < 256; ++i) next_action_id_[i] = 1;
 }
 
 bool RemoteClient::take_enter_request() {
@@ -201,7 +201,7 @@ void RemoteClient::shutdown() {
     active_window_slots_ = 0;
     active_window_type_.clear();
     active_window_title_.clear();
-    next_action_id_ = 1;
+    for (int i = 0; i < 256; ++i) next_action_id_[i] = 1;
     stats_ = RemoteClientStats{};
 }
 
@@ -279,6 +279,17 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
         case proto47::SessionEventKind::window_property:
             if (window_property_queue_.size() < 256) window_property_queue_.push_back(ev.windowProperty);
             break;
+        case proto47::SessionEventKind::confirm_transaction: {
+            const proto47::ConfirmTransactionPacket& ct = ev.confirmTransaction;
+            // Vanilla 1.8 only apologises for a rejected transaction when the
+            // window still exists (0 is the player inventory container). The
+            // C0F must carry accepted=true, not the server's false verdict.
+            if (!ct.accepted && (ct.window_id == 0 || ct.window_id == active_window_id_)) {
+                send_confirm_transaction(ct.window_id, ct.action_id, true);
+                ++stats_.transaction_rejections;
+            }
+            break;
+        }
         case proto47::SessionEventKind::set_slot:
             slot_queue_.push_back(ev.slot); break;
         case proto47::SessionEventKind::held_item_change:
@@ -322,6 +333,7 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             active_window_slots_ = ev.openWindow.slot_count;
             active_window_type_ = ev.openWindow.type;
             active_window_title_ = ev.openWindow.title;
+            next_action_id_[active_window_id_] = 1;
             pending_open_window_ = ev.openWindow;
             open_window_dirty_ = true;
             break;
@@ -603,7 +615,10 @@ void RemoteClient::send_click_window(std::uint8_t window_id, std::int16_t slot,
     pkt.window_id = window_id;
     pkt.slot = slot;
     pkt.button = button;
-    pkt.action_id = next_action_id_++;
+    std::uint16_t& action_id = next_action_id_[window_id];
+    if (action_id == 0) action_id = 1;
+    pkt.action_id = static_cast<std::int16_t>(action_id);
+    ++action_id;  // unsigned wrap is well defined and matches the short counter
     pkt.mode = mode;
     pkt.clicked = clicked;
     if (session_.send_framed(proto47::encode_click_window(pkt)) != proto47::SessionStatus::ok)

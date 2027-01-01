@@ -214,6 +214,25 @@ void inputPcTake(InputPcExtra* out) {
     out->toggleDebug = edge(SDL_SCANCODE_F3);
     out->chatPressed = edge(SDL_SCANCODE_T);
     out->dropPressed = edge(SDL_SCANCODE_Q);
+
+    int mouseX = 0, mouseY = 0;
+    const Uint32 mouseButtons = SDL_GetMouseState(&mouseX, &mouseY);
+    const bool leftDown = (mouseButtons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+    const bool rightDown = (mouseButtons & SDL_BUTTON(SDL_BUTTON_RIGHT)) != 0;
+    const bool middleDown = (mouseButtons & SDL_BUTTON(SDL_BUTTON_MIDDLE)) != 0;
+    static bool prevLeft = false, prevRight = false, prevMiddle = false;
+    out->mouseLeftDown = leftDown;
+    out->mouseRightDown = rightDown;
+    out->mouseMiddleDown = middleDown;
+    out->mouseLeftPressed = leftDown && !prevLeft;
+    out->mouseRightPressed = rightDown && !prevRight;
+    out->mouseMiddlePressed = middleDown && !prevMiddle;
+    out->mouseLeftReleased = !leftDown && prevLeft;
+    out->mouseRightReleased = !rightDown && prevRight;
+    prevLeft = leftDown;
+    prevRight = rightDown;
+    prevMiddle = middleDown;
+
     for (int i = 0; i < SDL_NUM_SCANCODES; i++) was[i] = k[i];
 }
 

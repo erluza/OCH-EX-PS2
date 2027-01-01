@@ -67,6 +67,7 @@ struct RemoteClientStats {
     int block_changes_failed{0};
     int dig_packets{0};        // C07 sent
     int place_packets{0};      // C08 sent
+    int transaction_rejections{0}; // S32 accepted=false for a known window
     bool has_anchor{false};
     double anchor_x{0.0};  // Protocol-47 position: feet coordinates.
     double anchor_y{0.0};
@@ -248,7 +249,11 @@ private:
     std::uint8_t active_window_slots_{0};
     std::string active_window_type_{};
     std::string active_window_title_{};
-    std::int16_t next_action_id_{1};
+    // Protocol 47 keeps an independent click-transaction counter per window.
+    // Index is the unsigned wire window id (0..255); 0 means "not used yet"
+    // and the first generated action id is 1. The wire field is a signed short,
+    // but the counter itself wraps as an unsigned 16-bit value.
+    std::uint16_t next_action_id_[256]{};
     void clear_remote_entities();
     void handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt);
     void handle_spawn_object(World* world, const proto47::SpawnObjectPacket& pkt);

@@ -714,6 +714,94 @@ void test_session_chunk_event() {
     expect_true(found, "session emits chunk_data event");
 }
 
+void test_session_transaction_and_click_codec() {
+    auto* raw = new ScriptedTransport();
+    Proto47Session session{std::unique_ptr<ITransport>(raw)};
+    SessionConfig cfg;
+    cfg.username = "Tx";
+    session.connect(cfg);
+
+    ByteWriter login;
+    login.write_string("uuid");
+    login.write_string("Tx");
+    raw->in = make_frame(0x02, login);
+    session.poll();
+    drain_events(session);
+
+    ByteWriter join;
+    join.write_i32(7);
+    join.write_u8(0);
+    join.write_i8(0);
+    join.write_u8(1);
+    join.write_u8(2);
+    join.write_string("default");
+    join.write_bool(false);
+    raw->in = make_frame(0x01, join);
+    session.poll();
+    drain_events(session);
+
+    // S32 rejected verdict is exposed as an event; the session itself no
+    // longer echoes it. RemoteClient owns the 1.8 C0F accepted=true reply.
+    raw->sent.clear();
+    ByteWriter rejected;
+    rejected.write_u8(9);
+    rejected.write_i16(1234);
+    rejected.write_bool(false);
+    raw->in = make_frame(0x32, rejected);
+    expect_true(session.poll() == SessionStatus::ok, "poll rejected S32");
+    auto evs = drain_events(session);
+    expect_true(evs.size() == 1 &&
+                    evs[0].kind == SessionEventKind::confirm_transaction &&
+                    evs[0].confirmTransaction.window_id == 9 &&
+                    evs[0].confirmTransaction.action_id == 1234 &&
+                    !evs[0].confirmTransaction.accepted,
+                "rejected S32 decoded");
+    expect_true(raw->sent.empty(), "session does not auto-echo S32");
+
+    // Accepted verdicts are also events and need no reply.
+    ByteWriter accepted;
+    accepted.write_u8(0);
+    accepted.write_i16(1235);
+    accepted.write_bool(true);
+    raw->in = make_frame(0x32, accepted);
+    session.poll();
+    evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].confirmTransaction.accepted,
+                "accepted S32 decoded");
+    expect_true(raw->sent.empty(), "accepted S32 needs no C0F");
+
+    // C0F policy packet: same ids, accepted forced true.
+    const auto c0f = encode_confirm_transaction({9, 1234, true});
+    const auto c0f_peek = peek_packet_frame(c0f.data(), c0f.size());
+    ByteReader c0f_r(c0f.data() + c0f_peek.header_bytes, c0f_peek.body_bytes);
+    expect_true(c0f_r.read_varint().value == 0x0F, "C0F id");
+    expect_true(c0f_r.read_u8().value == 9, "C0F window");
+    expect_true(c0f_r.read_i16().value == 1234, "C0F action");
+    expect_true(c0f_r.read_bool().value, "C0F accepted true");
+    expect_true(c0f_r.at_end(), "C0F end");
+
+    // Mode-4 drop clicks carry an EMPTY clicked slot even though the hovered
+    // slot contains an item; the action id is encoded as supplied.
+    ClickWindowPacket click;
+    click.window_id = 3;
+    click.slot = 17;
+    click.button = 0;
+    click.action_id = 42;
+    click.mode = 4;
+    click.clicked = SlotData{};
+    const auto c0e = encode_click_window(click);
+    const auto c0e_peek = peek_packet_frame(c0e.data(), c0e.size());
+    ByteReader c0e_r(c0e.data() + c0e_peek.header_bytes, c0e_peek.body_bytes);
+    expect_true(c0e_r.read_varint().value == 0x0E, "C0E id");
+    expect_true(c0e_r.read_u8().value == 3, "C0E window");
+    expect_true(c0e_r.read_i16().value == 17, "C0E slot");
+    expect_true(c0e_r.read_u8().value == 0, "C0E button");
+    expect_true(c0e_r.read_i16().value == 42, "C0E action");
+    expect_true(c0e_r.read_u8().value == 4, "C0E mode drop");
+    expect_true(c0e_r.read_i16().value == -1, "C0E drop clicked item empty");
+    expect_true(c0e_r.at_end(), "C0E drop end");
+}
+
 void test_client_settings_movement() {
     using namespace och::net;
     using namespace och::net::proto47;
@@ -929,6 +1017,7 @@ int main() {
     test_session_disconnect_and_oversized();
     test_chunk_decode();
     test_session_chunk_event();
+    test_session_transaction_and_click_codec();
     test_client_settings_movement();
     test_block_interaction();
     test_player_name_normalization();

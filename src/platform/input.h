@@ -55,6 +55,16 @@ struct InputPcExtra {
     bool toggleDebug;
     bool chatPressed;
     bool dropPressed;
+
+    // Mouse edges/current state for container drag and middle-click clone.
+    bool mouseLeftDown;
+    bool mouseRightDown;
+    bool mouseMiddleDown;
+    bool mouseLeftPressed;
+    bool mouseRightPressed;
+    bool mouseMiddlePressed;
+    bool mouseLeftReleased;
+    bool mouseRightReleased;
 };
 void inputPcTake(InputPcExtra* out);
 

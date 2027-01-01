@@ -484,6 +484,11 @@ static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
                                  const och::net::proto47::SlotData& data,
                                  int containerSlots = 0) {
     if (!p) return;
+    // S2F uses signed bytes: window -1 + slot -1 is the cursor/carried stack.
+    if (windowId == -1 && slotId == -1) {
+        LceContainerScreen::setRemoteCarried(data.block_id, data.count, data.damage);
+        return;
+    }
     if (windowId != 0) {
         const bool chestRemote = lceChestRemoteIsOpen() && windowId == (int)lceChestRemoteWindowId() && containerSlots > 0;
         const bool furnaceRemote = lceFurnaceRemoteIsOpen() && windowId == (int)lceFurnaceRemoteWindowId() && containerSlots > 0;
@@ -674,7 +679,11 @@ static void netRemoteFrame() {
     if (rc.take_window_items(&wpk)) netApplyRemoteWindowItems(p, wpk, rc.active_window_slots());
 
     och::net::proto47::SetSlotPacket spk;
-    while (rc.pop_set_slot(&spk)) netApplyRemoteSlot(p, spk.window_id, spk.slot, spk.data, rc.active_window_slots());
+    while (rc.pop_set_slot(&spk)) {
+        // The wire window id is an unsigned byte; 255 is signed -1 (cursor).
+        const int signedWindowId = static_cast<int>(static_cast<std::int8_t>(spk.window_id));
+        netApplyRemoteSlot(p, signedWindowId, spk.slot, spk.data, rc.active_window_slots());
+    }
 
     och::net::proto47::WindowPropertyPacket wpp;
     while (rc.pop_window_property(&wpp)) {

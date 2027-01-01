@@ -568,10 +568,16 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             SessionEvent ev; ev.kind = SessionEventKind::close_window; ev.closeWindow = w.value; push_event(std::move(ev));
             return SessionStatus::ok;
         }
-        case 0x32: {  // Confirm Transaction (server -> client): echo C0F.
+        case 0x32: {  // Confirm Transaction (server -> client). The owner
+                      // applies the 1.8 rejection policy (C0F accepted=true);
+                      // the session only decodes/queues the verdict.
             const auto c = decode_confirm_transaction(reader);
             if (!c.ok()) { last_error_ = "bad confirm transaction"; return SessionStatus::protocol_error; }
-            return send_framed(encode_confirm_transaction(c.value));
+            SessionEvent ev;
+            ev.kind = SessionEventKind::confirm_transaction;
+            ev.confirmTransaction = c.value;
+            push_event(std::move(ev));
+            return SessionStatus::ok;
         }
         case 0x2B: { // Change Game State
             const auto g = decode_change_game_state(reader);
