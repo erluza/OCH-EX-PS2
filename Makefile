@@ -11,7 +11,7 @@ ASFLAGS = $(CFLAGS)
 
 LIBDIR =
 LDFLAGS =
-LIBS = -lpspgum -lpspgu -lpspge -lpspfpu -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpspmp3 -lpsputility -lpng -lz -lm -lstdc++
+LIBS = -lpspgum -lpspgu -lpspge -lpspfpu -lpspdisplay -lpspctrl -lpsppower -lpspaudio -lpspmp3 -lpspnet_inet -lpspnet_apctl -lpspnet_resolver -lpspnet -lpsputility -lpng -lz -lm -lstdc++
 
 EXTRA_TARGETS = EBOOT.PBP
 
