@@ -611,6 +611,8 @@ static void netRemoteFrame() {
     std::uint8_t rejectWin = 0;
     if (rc.take_transaction_reject(&rejectWin)) {
         (void)rejectWin;
+        // Server rejected the action; drop local cursor ghost and wait for S30.
+        LceContainerScreen::setRemoteCarried(-1, 0, 0);
         hudChatMessage("[Server] Inventory action rejected");
     }
 
