@@ -1,5 +1,6 @@
 #include "net/client_sync.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -495,9 +496,17 @@ bool RemoteClient::consume_teleport(const MotionPose& current_pose,
     teleport_dirty_ = false;
 
     const proto47::PlayerPosLookPacket raw = pending_teleport_;
-    const MotionPose target =
+    MotionPose target =
         resolve_teleport(raw.x, raw.y, raw.z, raw.yaw, raw.pitch, raw.flags,
                          current_pose);
+    // Java float->double serialization can produce values like
+    // 3.9999998807907104 for an integer block edge; round to the nearest
+    // integer when extremely close so the player doesn't spawn inside the
+    // support block and fail collision/ground checks.
+    {
+        const double ry = std::floor(target.y + 0.5);
+        if (std::fabs(target.y - ry) < 0.001) target.y = ry;
+    }
     if (snap != nullptr) *snap = target;
 
     // Confirm the teleport with the resolved ABSOLUTE protocol values. Pitch

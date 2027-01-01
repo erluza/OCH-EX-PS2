@@ -172,6 +172,8 @@ bool Level::isSolidTile(int x, int y, int z) const {
     return materialOf((unsigned char)worldBlock(w, x, y, z)).isSolid();
 }
 
+extern bool g_remoteWorld;
+
 std::vector<AABB>& Level::getCubes(Entity* except, const AABB& box) {
     std::vector<AABB>& out = boxes;
     out.clear();
@@ -185,7 +187,10 @@ std::vector<AABB>& Level::getCubes(Entity* except, const AABB& box) {
     for (int x = x0; x <= x1; x++)
         for (int z = z0; z <= z1; z++) {
 #if WORLD_SIZE_CHUNKS
-            const bool outside = x < in.x0 || x >= in.x1 || z < in.z0 || z >= in.z1;
+            // Remote servers own world boundaries; the local finite-world box
+            // must not turn out-of-box coordinates into solid walls.
+            const bool outside = !g_remoteWorld &&
+                (x < in.x0 || x >= in.x1 || z < in.z0 || z >= in.z1);
 #else
             const bool outside = false;
 #endif

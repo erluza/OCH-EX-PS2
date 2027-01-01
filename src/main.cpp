@@ -739,11 +739,14 @@ static void netRemoteFrame() {
     // already sent the C06 confirmation for the resolved position.
     och::net::MotionPose snap;
     bool gotTeleport = false;
-    if (rc.consume_teleport(pose, p->onGround, &snap)) {
+    if (rc.consume_teleport(pose, true, &snap)) {
         gotTeleport = true;
         // MotionPose Y is feet; Entity::y is eye height (feet + heightOffset).
         p->x = static_cast<float>(snap.x);
-        p->y = static_cast<float>(snap.y + p->heightOffset);
+        // Keep feet >= snapped Y; the float round-trip (5.62f - 1.62f)
+        // can land epsilon-inside the support block (3.9999998). A small
+        // fixed nudge is robust across float representations.
+        p->y = static_cast<float>(snap.y + (double)p->heightOffset + 0.001);
         p->z = static_cast<float>(snap.z);
         // Snap prev/current together so render interpolation does not sweep
         // from the pre-teleport pose, and kill residual velocity/fall state.
@@ -794,6 +797,19 @@ static void netRemoteFrame() {
             }
         }
         if (g_remoteAwaitingSpawn) return;
+    }
+
+    // Float storage can leave feet epsilon-inside the support block
+    // (e.g. 5.62f - 1.62f == 3.9999998), which confuses collision and
+    // makes remote movement feel stuck. Nudge on-ground players up.
+    if (p->onGround) {
+        const double feet = (double)p->y - p->heightOffset;
+        const double nearest = std::floor(feet + 0.5);
+        if (nearest - feet > 0.0 && nearest - feet < 0.01) {
+            p->y = static_cast<float>(nearest + (double)p->heightOffset + 0.001);
+            p->setPos(p->x, p->y, p->z);
+            pose.y = nearest + 0.001;
+        }
     }
 
     // Report the real post-physics pose; the controller throttles to ~20 Hz
