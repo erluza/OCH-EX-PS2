@@ -187,6 +187,7 @@ public:
     bool pop_chat(std::string* out);
     bool take_health(proto47::UpdateHealthPacket* out);
     bool take_respawn();
+    bool take_transaction_reject(std::uint8_t* window_id = nullptr);
     bool take_time(proto47::TimeUpdatePacket* out);
     bool take_experience(proto47::SetExperiencePacket* out);
     bool take_abilities(proto47::PlayerAbilitiesPacket* out);
@@ -240,6 +241,8 @@ private:
     proto47::UpdateHealthPacket pending_health_{};
     bool health_dirty_{false};
     bool respawn_pending_{false};
+    bool transaction_reject_dirty_{false};
+    std::uint8_t transaction_reject_window_{0};
     proto47::TimeUpdatePacket pending_time_{};
     bool time_dirty_{false};
     proto47::SetExperiencePacket pending_xp_{};

@@ -608,6 +608,12 @@ static void netRemoteFrame() {
         if (p->inventory) for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
     }
 
+    std::uint8_t rejectWin = 0;
+    if (rc.take_transaction_reject(&rejectWin)) {
+        (void)rejectWin;
+        hudChatMessage("[Server] Inventory action rejected");
+    }
+
     och::net::proto47::TimeUpdatePacket tpk;
     if (rc.take_time(&tpk)) {
         g_world.dayTime = static_cast<long>(tpk.time_of_day);

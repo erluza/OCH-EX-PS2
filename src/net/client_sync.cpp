@@ -288,6 +288,8 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             if (!ct.accepted && (ct.window_id == 0 || ct.window_id == active_window_id_)) {
                 send_confirm_transaction(ct.window_id, ct.action_id, true);
                 ++stats_.transaction_rejections;
+                transaction_reject_dirty_ = true;
+                transaction_reject_window_ = ct.window_id;
             }
             break;
         }
@@ -708,6 +710,13 @@ bool RemoteClient::take_respawn() {
     const bool pending = respawn_pending_;
     respawn_pending_ = false;
     return pending;
+}
+
+bool RemoteClient::take_transaction_reject(std::uint8_t* window_id) {
+    if (!transaction_reject_dirty_) return false;
+    transaction_reject_dirty_ = false;
+    if (window_id) *window_id = transaction_reject_window_;
+    return true;
 }
 
 bool RemoteClient::take_time(proto47::TimeUpdatePacket* out) {
