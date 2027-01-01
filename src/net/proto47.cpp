@@ -890,6 +890,20 @@ ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) n
     return {pkt, WireError::ok};
 }
 
+ReadResult<CustomPayloadPacket> decode_custom_payload(ByteReader& r) noexcept {
+    CustomPayloadPacket pkt{};
+    const auto channel = r.read_string();
+    if (!channel.ok()) return {pkt, channel.error};
+    pkt.channel = channel.value;
+    const std::size_t rem = r.remaining();
+    if (rem > 0) {
+        pkt.data.resize(rem);
+        const WireError err = r.read_bytes(pkt.data.data(), rem);
+        if (err != WireError::ok) return {pkt, err};
+    }
+    return {pkt, WireError::ok};
+}
+
 ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept {
     OpenWindowPacket pkt{};
     const auto wid = r.read_u8(); if (!wid.ok()) return {pkt, wid.error};

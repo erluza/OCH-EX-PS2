@@ -385,6 +385,11 @@ struct ConfirmTransactionPacket {
     bool accepted{false};
 };
 
+struct CustomPayloadPacket {
+    std::string channel;
+    std::vector<std::uint8_t> data;
+};
+
 // S2D Open Window (minimal).
 struct OpenWindowPacket {
     std::uint8_t window_id{0};
@@ -452,6 +457,7 @@ ReadResult<WindowItemsPacket> decode_window_items(ByteReader& r) noexcept;
 ReadResult<SetSlotPacket> decode_set_slot(ByteReader& r) noexcept;
 ReadResult<PlayerAbilitiesPacket> decode_player_abilities(ByteReader& r) noexcept;
 ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) noexcept;
+ReadResult<CustomPayloadPacket> decode_custom_payload(ByteReader& r) noexcept;
 ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept;
 ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept;
 ReadResult<WindowPropertyPacket> decode_window_property(ByteReader& r) noexcept;

@@ -579,6 +579,15 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             push_event(std::move(ev));
             return SessionStatus::ok;
         }
+        case 0x3F: { // Plugin Message (Custom Payload)
+            const auto p = decode_custom_payload(reader);
+            if (!p.ok()) { last_error_ = "bad custom payload"; return SessionStatus::protocol_error; }
+            SessionEvent ev;
+            ev.kind = SessionEventKind::custom_payload;
+            ev.customPayload = p.value;
+            push_event(std::move(ev));
+            return SessionStatus::ok;
+        }
         case 0x2B: { // Change Game State
             const auto g = decode_change_game_state(reader);
             if (!g.ok()) { last_error_ = "bad change game state"; return SessionStatus::protocol_error; }

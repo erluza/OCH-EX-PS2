@@ -291,6 +291,9 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             }
             break;
         }
+        case proto47::SessionEventKind::custom_payload:
+            // MC|TrList and other plugin channels: parsed by future UI hooks.
+            break;
         case proto47::SessionEventKind::set_slot:
             slot_queue_.push_back(ev.slot); break;
         case proto47::SessionEventKind::held_item_change:
