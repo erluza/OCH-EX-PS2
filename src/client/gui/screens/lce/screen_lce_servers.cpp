@@ -59,7 +59,7 @@ int s_removeIndex = -1;
 
 char s_status[160] = "";
 char s_addName[32] = "";
-char s_lastAddr[80] = "127.0.0.1:25565";
+char s_lastAddr[128] = "127.0.0.1:25565";
 
 bool s_oskPending = false;
 int s_oskField = OSK_NONE;

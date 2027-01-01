@@ -649,8 +649,9 @@ static void netRemoteFrame() {
         } else if (t == "minecraft:brewing_stand") {
             lceBrewingOpenRemote(ow.window_id, ow.title.c_str());
         }
-        // Other window types (enchant, anvil, beacon, brewing, villager)
-        // are not wired yet; they remain tracked for S30/S2F player-inventory sync.
+        // Crafting/anvil/enchant/beacon/villager use the generic remote
+        // container above; brewing uses its own screen. Unrecognised window
+        // types still get their S30/S2F slots and S31 properties tracked.
     }
 
     std::uint8_t closedWindow = 0;
@@ -768,9 +769,11 @@ static void netRemoteFrame() {
     rc.report_movement(pose, p->onGround, false);
 }
 
-
-// Minimal split-screen stubs (upstream 2.2.1 split-screen integration pending).
+// Upstream 2.2.1 split-screen frame integration is intentionally not merged
+// into the remote-aware main loop yet; a single local view is always drawn.
+// This satisfies menu_common's split-draw hook until that integration lands.
 bool splitDrawAll(MenuState& /*s*/) { return false; }
+
 int main(int argc, char* argv[]) {
     Item::initItems();
     Tile::staticCtor();

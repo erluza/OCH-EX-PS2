@@ -315,7 +315,7 @@ void closeHostOptions() {
     s_sel = 0;
 }
 
-void hostPress(int i) {
+[[maybe_unused]] void hostPress(int i) {
     World* w = g_level.w;
     if (kHost[i].kind == H_SPAWN) {
         if (!dimIsNatural()) {
@@ -490,7 +490,7 @@ void drawHostRow(int i, float x, float y, float w) {
     lceSliderButton(x, y + 1.5f, w, buf, (float)v / (float)(hostSteps(i) - 1), sel, on);
 }
 
-void drawHostList() {
+[[maybe_unused]] void drawHostList() {
     const float x0 = (480.0f - HOST_W) * 0.5f, x = x0 + HOST_PAD, y0 = HOST_Y + HOST_PAD, w = HOST_W - 2.0f * HOST_PAD;
     const float most = hostTop(HOST_ROWS) - HOST_ROOM;
     lcePanel(x0, HOST_Y, HOST_W, HOST_H);

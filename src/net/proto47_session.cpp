@@ -2,8 +2,6 @@
 
 #include <zlib.h>
 
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -690,12 +688,9 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             return SessionStatus::ok;
         }
         default:
-            // Chunk data, entities, etc. arrive here until client-sync lands;
-            // the frame is already fully buffered so just ignore its payload.
-            if (std::getenv("OCH_DEBUG_UNKNOWN"))
-                std::fprintf(stderr, "[net] unknown play packet id=0x%02X len=%zu\n",
-                             static_cast<unsigned int>(packet_id),
-                             reader.remaining());
+            // Packets not yet decoded by the client-sync layer are safely
+            // skipped: the frame is already fully buffered. The counter is
+            // exposed via unknown_packet_count() for diagnostics.
             ++unknown_count_;
             return SessionStatus::ok;
     }
