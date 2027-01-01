@@ -672,7 +672,7 @@ public:
                 lwip_close(sock);
                 return NetStatus::connect_failed;
             }
-            u32 nb = 1;
+            unsigned long nb = 1;
             (void)lwip_ioctl(sock, FIONBIO, &nb);
             fd_ = sock;
             return NetStatus::ok;
