@@ -666,6 +666,58 @@ void LceContainerScreen::handleInput(MenuState& s, unsigned int pressed, unsigne
 #endif
     for (int i = 0; i < g_renderer.FrameSteps(); ++i) pointerTick();
 
+#if defined(PLATFORM_PC)
+    // Keyboard-only container actions from Java Edition: Q drops the hovered
+    // stack item and number keys swap the hovered slot with the hotbar. The
+    // generic gamepad path below only knows pick/quick-move/close.
+    if (g_remoteWorld && och::net::RemoteClient::instance().stats().joined) {
+        InputPcExtra pc;
+        inputPcTake(&pc);
+        const int keySlot = slotUnder(ptrX, ptrY, 0, 0, 0);
+        const std::uint8_t wid = och::net::RemoteClient::instance().active_window_id();
+        auto remoteSlotData = [&](int slot) {
+            och::net::proto47::SlotData data;
+            if (slot >= 0 && slot < menu.count && !menu.slots[slot].isNull()) {
+                const ItemInstance& it = menu.slots[slot];
+                data.block_id = static_cast<std::int16_t>(it.id);
+                data.count = static_cast<std::uint8_t>(it.count > 255 ? 255 : it.count);
+                data.damage = static_cast<std::uint16_t>(it.data);
+            } else {
+                data.block_id = -1;
+                data.count = 0;
+                data.damage = 0;
+            }
+            return data;
+        };
+
+        if (pc.dropPressed) {
+            if (keySlot >= 0) {
+                // Mode 4: drop one item from the hovered slot.
+                och::net::RemoteClient::instance().send_click_window(
+                    wid, static_cast<std::int16_t>(keySlot), 0, 4, remoteSlotData(keySlot));
+            } else if (!menu.carried.isNull()) {
+                // Cursor is carrying a stack: drop it outside the window.
+                och::net::proto47::SlotData carried;
+                carried.block_id = static_cast<std::int16_t>(menu.carried.id);
+                carried.count = static_cast<std::uint8_t>(menu.carried.count > 255 ? 255 : menu.carried.count);
+                carried.damage = static_cast<std::uint16_t>(menu.carried.data);
+                och::net::RemoteClient::instance().send_click_window(wid, -999, 0, 0, carried);
+            }
+            // Q is also mapped to Back by the PC input layer; consume it here
+            // so dropping does not close the container.
+            return;
+        }
+
+        if (pc.slotSet >= 0 && keySlot >= 0) {
+            // Mode 2: swap hovered slot with hotbar slot pc.slotSet.
+            och::net::RemoteClient::instance().send_click_window(
+                wid, static_cast<std::int16_t>(keySlot),
+                static_cast<std::uint8_t>(pc.slotSet), 2, remoteSlotData(keySlot));
+            return;
+        }
+    }
+#endif
+
     int button = -1; bool quick = false;
     if (pressed & BTN_CROSS)    button = 0;
     if (pressed & BTN_SQUARE)   button = 1;

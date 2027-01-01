@@ -213,6 +213,7 @@ void inputPcTake(InputPcExtra* out) {
     out->toggleHud = edge(SDL_SCANCODE_F1);
     out->toggleDebug = edge(SDL_SCANCODE_F3);
     out->chatPressed = edge(SDL_SCANCODE_T);
+    out->dropPressed = edge(SDL_SCANCODE_Q);
     for (int i = 0; i < SDL_NUM_SCANCODES; i++) was[i] = k[i];
 }
 
