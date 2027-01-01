@@ -295,7 +295,7 @@ public:
             if (n == -EAGAIN || n == -EWOULDBLOCK || n == -EINPROGRESS) {
                 struct pollsd pfd {};
                 pfd.socket = static_cast<u32>(fd_);
-                pfd.events = POLLWRNORM;
+                pfd.events = POLLOUT;
                 const s32 pr = net_poll(&pfd, 1, -1);
                 if (pr <= 0) { disconnect(); return NetStatus::io_error; }
                 continue;
@@ -452,6 +452,141 @@ private:
 
 std::unique_ptr<ITransport> create_default_transport() {
     return std::make_unique<CtrTcpTransport>();
+}
+
+}  // namespace och::net
+
+#elif defined(PLATFORM_XBOX)
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+#include <nxdk/net.h>
+#include <lwip/sockets.h>
+#include <lwip/netdb.h>
+#include <lwip/inet.h>
+#include <lwip/sys.h>
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+namespace och::net {
+
+namespace {
+
+static bool g_xboxNetReady = false;
+
+static bool ensureXboxNet() {
+    if (g_xboxNetReady) return true;
+    if (nxNetInit(NULL) != 0) return false;
+    g_xboxNetReady = true;
+    return true;
+}
+
+class XboxTcpTransport final : public ITransport {
+public:
+    XboxTcpTransport() = default;
+    ~XboxTcpTransport() override { disconnect(); }
+
+    NetStatus connect(std::string_view host, std::uint16_t port) override {
+        disconnect();
+        if (!ensureXboxNet()) return NetStatus::connect_failed;
+
+        const std::string host_str(host);
+        const std::string port_str = std::to_string(port);
+
+        struct addrinfo hints{};
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        struct addrinfo* result = nullptr;
+        if (lwip_getaddrinfo(host_str.c_str(), port_str.c_str(), &hints, &result) != 0 || result == nullptr) {
+            // Fallback: numeric IPv4 only
+            struct in_addr addr {};
+            if (lwip_inet_aton(host_str.c_str(), &addr) == 0) return NetStatus::resolve_failed;
+            const int sock = lwip_socket(AF_INET, SOCK_STREAM, 0);
+            if (sock < 0) return NetStatus::connect_failed;
+            struct sockaddr_in sa {};
+            sa.sin_family = AF_INET;
+            sa.sin_port = lwip_htons(port);
+            sa.sin_addr = addr;
+            if (lwip_connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa)) < 0) {
+                lwip_close(sock);
+                return NetStatus::connect_failed;
+            }
+            u32 nb = 1;
+            (void)lwip_ioctl(sock, FIONBIO, &nb);
+            fd_ = sock;
+            return NetStatus::ok;
+        }
+
+        int sock = -1;
+        for (struct addrinfo* rp = result; rp != nullptr; rp = rp->ai_next) {
+            sock = lwip_socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+            if (sock < 0) continue;
+            const int nodelay = 1;
+            (void)lwip_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+            if (lwip_connect(sock, rp->ai_addr, rp->ai_addrlen) == 0) break;
+            lwip_close(sock);
+            sock = -1;
+        }
+        lwip_freeaddrinfo(result);
+        if (sock < 0) return NetStatus::connect_failed;
+
+        u32 nb = 1;
+        (void)lwip_ioctl(sock, FIONBIO, &nb);
+        fd_ = sock;
+        return NetStatus::ok;
+    }
+
+    void disconnect() noexcept override {
+        if (fd_ >= 0) { lwip_close(fd_); fd_ = -1; }
+    }
+
+    bool is_connected() const noexcept override { return fd_ >= 0; }
+
+    NetStatus send_all(const std::uint8_t* data, std::size_t size) override {
+        if (fd_ < 0) return NetStatus::disconnected;
+        std::size_t sent = 0U;
+        while (sent < size) {
+            const int n = lwip_send(fd_, data + sent, size - sent, 0);
+            if (n > 0) { sent += static_cast<std::size_t>(n); continue; }
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS)) {
+                fd_set wfds;
+                FD_ZERO(&wfds);
+                FD_SET(fd_, &wfds);
+                const int pr = lwip_select(fd_ + 1, nullptr, &wfds, nullptr, nullptr);
+                if (pr <= 0) { disconnect(); return NetStatus::io_error; }
+                continue;
+            }
+            disconnect();
+            return NetStatus::io_error;
+        }
+        return NetStatus::ok;
+    }
+
+    RecvResult recv_some(std::uint8_t* dst, std::size_t max_bytes) override {
+        if (fd_ < 0) return {0U, NetStatus::disconnected};
+        if (dst == nullptr || max_bytes == 0U) return {0U, NetStatus::ok};
+        const int n = lwip_recv(fd_, dst, max_bytes, 0);
+        if (n > 0) return {static_cast<std::size_t>(n), NetStatus::ok};
+        if (n == 0) { disconnect(); return {0U, NetStatus::disconnected}; }
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return {0U, NetStatus::would_block};
+        disconnect();
+        return {0U, NetStatus::io_error};
+    }
+
+private:
+    int fd_{-1};
+};
+
+}  // namespace
+
+std::unique_ptr<ITransport> create_default_transport() {
+    return std::make_unique<XboxTcpTransport>();
 }
 
 }  // namespace och::net
