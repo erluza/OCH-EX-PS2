@@ -292,7 +292,11 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             break;
         }
         case proto47::SessionEventKind::custom_payload:
-            // MC|TrList and other plugin channels: parsed by future UI hooks.
+            if (ev.customPayload.channel == "MC|TrList") {
+                ByteReader r(ev.customPayload.data.data(), ev.customPayload.data.size());
+                const auto tl = proto47::decode_trade_list(r);
+                if (tl.ok()) { pending_trade_list_ = tl.value; trade_list_dirty_ = true; }
+            }
             break;
         case proto47::SessionEventKind::set_slot:
             slot_queue_.push_back(ev.slot); break;
@@ -671,6 +675,15 @@ void RemoteClient::send_beacon_effects(std::int32_t primary,
     }
 }
 
+void RemoteClient::send_select_trade(std::int32_t trade_index) {
+    // 1.8 villager trade selection uses the MC|TrSel plugin channel.
+    if (!started_ || stopped_ || !stats_.joined || trade_index < 0) return;
+    if (session_.send_framed(proto47::encode_plugin_message_int("MC|TrSel", trade_index)) !=
+        proto47::SessionStatus::ok) {
+        stats_.last_error = session_.last_error();
+    }
+}
+
 void RemoteClient::send_entity_action(std::int32_t action, std::int32_t aux_data) {
     if (!started_ || stopped_ || !stats_.joined) return;
     if (session_.send_framed(proto47::encode_entity_action(session_.entity_id(), action, aux_data)) != proto47::SessionStatus::ok)
@@ -719,6 +732,12 @@ bool RemoteClient::take_window_items(proto47::WindowItemsPacket* out) {
     if (!window_items_dirty_) return false;
     window_items_dirty_ = false;
     if (out) *out = std::move(pending_window_items_);
+    return true;
+}
+bool RemoteClient::take_trade_list(proto47::TradeListPacket* out) {
+    if (!trade_list_dirty_) return false;
+    trade_list_dirty_ = false;
+    if (out) *out = std::move(pending_trade_list_);
     return true;
 }
 bool RemoteClient::pop_set_slot(proto47::SetSlotPacket* out) {

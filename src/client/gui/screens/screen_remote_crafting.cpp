@@ -107,6 +107,9 @@ static int s_prop_count = 0;
 static char s_anvil_name[96] = "";
 static int s_beacon_primary = 0;
 static int s_beacon_secondary = 0;
+static int s_trade_count = 0;
+static int s_trade_selected = 0;
+static och::net::proto47::TradeOffer s_trades[8];
 
 // Generic remote special-control geometry (panel-relative coordinates).
 static const float kAnvilNameX = 12.0f, kAnvilNameY = 25.0f;
@@ -229,6 +232,17 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
                 return;
             }
         }
+
+        if (s_kind == RK_VILLAGER) {
+            for (int i = 0; i < s_trade_count; ++i) {
+                const float by = 18.0f + i * 11.0f;
+                if (pointInRect(lx, ly, 10.0f, by, 200.0f, 10.0f)) {
+                    s_trade_selected = i;
+                    och::net::RemoteClient::instance().send_select_trade(i);
+                    return;
+                }
+            }
+        }
     }
 
     bool extraInput(unsigned int pressed) override {
@@ -311,6 +325,21 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
             }
             guiFill(px0 + 168.0f, py0 + 52.0f, 42.0f, 12.0f, 0xFFC6C6C6u);
             fontDrawTextClipped(&s.font, px0 + 172.0f, py0 + 54.0f, "Done", 0xFF202020u, 1.0f, 34.0f);
+        } else if (s_kind == RK_VILLAGER) {
+            lceDrawLabel(s, 10.0f, 6.0f, 200.0f, 8.0f, "Trades (tap to select)", LCE_ALIGN_LEFT);
+            for (int i = 0; i < s_trade_count; ++i) {
+                const float by = 18.0f + i * 11.0f;
+                const bool sel = (i == s_trade_selected);
+                guiFill(px0 + 10.0f, py0 + by, 200.0f, 10.0f,
+                        sel ? 0xFF6FAF6Fu : (s_trades[i].disabled ? 0xFF707070u : 0xFF9A9A9Au));
+                char buf[96];
+                const auto& t = s_trades[i];
+                std::snprintf(buf, sizeof(buf), "#%d in:%d%s -> out:%d x%d  %d/%d",
+                              i + 1, (int)t.input1.block_id, t.has_second ? "+2" : "",
+                              (int)t.output.block_id, (int)t.output.count, (int)t.uses, (int)t.max_uses);
+                fontDrawTextClipped(&s.font, px0 + 12.0f, py0 + by + 1.0f, buf,
+                                    0xFF101010u, 1.0f, 196.0f);
+            }
         }
     }
 
@@ -355,6 +384,8 @@ static void openKind(RemoteKind k, unsigned char windowId, const char* title) {
     s_anvil_name[0] = '\0';
     s_beacon_primary = 0;
     s_beacon_secondary = 0;
+    s_trade_count = 0;
+    s_trade_selected = 0;
     screenFor(k).openAsBlockScreen();
     g_remoteSimpleContainerOpen = true;
 }
@@ -411,6 +442,15 @@ void lceRemoteSimpleSetProperty(int property, int value) {
         if (property == 1) s_beacon_primary = value;
         if (property == 2) s_beacon_secondary = value;
     }
+}
+
+void lceRemoteSimpleSetTradeList(const void* tradeListPacket) {
+    if (!tradeListPacket) { s_trade_count = 0; s_trade_selected = 0; return; }
+    const auto& pkt = *static_cast<const och::net::proto47::TradeListPacket*>(tradeListPacket);
+    s_trade_count = (int)pkt.trades.size();
+    if (s_trade_count > 8) s_trade_count = 8;
+    for (int i = 0; i < s_trade_count; ++i) s_trades[i] = pkt.trades[(std::size_t)i];
+    if (s_trade_selected >= s_trade_count) s_trade_selected = 0;
 }
 
 bool lceRemoteAnvilIsOpen() {

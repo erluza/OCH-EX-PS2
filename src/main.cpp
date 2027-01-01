@@ -678,6 +678,12 @@ static void netRemoteFrame() {
     och::net::proto47::WindowItemsPacket wpk;
     if (rc.take_window_items(&wpk)) netApplyRemoteWindowItems(p, wpk, rc.active_window_slots());
 
+    och::net::proto47::TradeListPacket tlp;
+    if (rc.take_trade_list(&tlp)) {
+        if (lceRemoteSimpleIsOpen() && lceRemoteSimpleWindowId() == static_cast<unsigned char>(tlp.window_id))
+            lceRemoteSimpleSetTradeList(&tlp);
+    }
+
     och::net::proto47::SetSlotPacket spk;
     while (rc.pop_set_slot(&spk)) {
         // The wire window id is an unsigned byte; 255 is signed -1 (cursor).

@@ -829,6 +829,36 @@ void test_session_transaction_and_click_codec() {
     expect_true(c17b_r.read_i32().value == 1, "C17 beacon primary");
     expect_true(c17b_r.read_i32().value == 10, "C17 beacon secondary");
     expect_true(c17b_r.at_end(), "C17 beacon end");
+
+    // 1.8 villager trade selection is MC|TrSel with one int.
+    const auto c17_trade = encode_plugin_message_int("MC|TrSel", 2);
+    const auto c17t_peek = peek_packet_frame(c17_trade.data(), c17_trade.size());
+    ByteReader c17t_r(c17_trade.data() + c17t_peek.header_bytes, c17t_peek.body_bytes);
+    expect_true(c17t_r.read_varint().value == 0x17, "C17 trade id");
+    expect_true(c17t_r.read_string().value == "MC|TrSel", "C17 trade channel");
+    expect_true(c17t_r.read_i32().value == 2, "C17 trade index");
+    expect_true(c17t_r.at_end(), "C17 trade end");
+
+    // MC|TrList payload decode (1.8).
+    {
+        ByteWriter w(64);
+        w.write_i32(5);  // window id
+        w.write_u8(1);   // trade count
+        w.write_i16(-1); // input1 empty
+        w.write_i16(-1); // output empty
+        w.write_bool(false); // no second item
+        w.write_bool(false); // not disabled
+        w.write_i32(1);      // uses
+        w.write_i32(7);      // max uses
+        ByteReader r(w.data(), w.size());
+        const auto tl = decode_trade_list(r);
+        expect_true(tl.ok(), "trade list decode");
+        expect_true(tl.value.window_id == 5, "trade list window");
+        expect_true(tl.value.trades.size() == 1, "trade list count");
+        expect_true(tl.value.trades[0].uses == 1, "trade uses");
+        expect_true(tl.value.trades[0].max_uses == 7, "trade max uses");
+        expect_true(!tl.value.trades[0].has_second, "trade no second");
+    }
 }
 
 void test_client_settings_movement() {

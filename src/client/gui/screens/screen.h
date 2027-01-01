@@ -79,6 +79,7 @@ int lceRemoteSimpleContainerSlots();
 void lceRemoteSimpleSetSlot(int slot, int blockId, int count, int damage);
 void lceRemoteSimpleClearSlot(int slot);
 void lceRemoteSimpleSetProperty(int property, int value);
+void lceRemoteSimpleSetTradeList(const void* tradeListPacket);
 bool lceRemoteAnvilIsOpen();
 void lceRemoteAnvilSetName(const char* utf8);
 

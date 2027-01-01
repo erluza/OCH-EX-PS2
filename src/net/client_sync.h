@@ -176,6 +176,9 @@ public:
     // Sends the 1.8 beacon effect selection through MC|Beacon.
     void send_beacon_effects(std::int32_t primary, std::int32_t secondary);
 
+    // Sends the 1.8 villager trade selection through MC|TrSel.
+    void send_select_trade(std::int32_t trade_index);
+
     // Sends C0B Entity Action.
     void send_entity_action(std::int32_t action, std::int32_t aux_data = 0);
 
@@ -194,6 +197,7 @@ public:
     bool take_open_window(proto47::OpenWindowPacket* out);
     bool take_close_window(std::uint8_t* window_id);
     bool pop_window_property(proto47::WindowPropertyPacket* out);
+    bool take_trade_list(proto47::TradeListPacket* out);
 
     std::uint8_t active_window_id() const { return active_window_id_; }
     std::uint8_t active_window_slots() const { return active_window_slots_; }
@@ -244,6 +248,8 @@ private:
     bool abilities_dirty_{false};
     proto47::WindowItemsPacket pending_window_items_{};
     bool window_items_dirty_{false};
+    proto47::TradeListPacket pending_trade_list_{};
+    bool trade_list_dirty_{false};
     std::vector<proto47::SetSlotPacket> slot_queue_{};
     std::uint8_t pending_held_slot_{0};
     bool held_slot_dirty_{false};

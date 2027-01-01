@@ -390,6 +390,21 @@ struct CustomPayloadPacket {
     std::vector<std::uint8_t> data;
 };
 
+struct TradeOffer {
+    SlotData input1{};
+    SlotData output{};
+    bool has_second{false};
+    SlotData input2{};
+    bool disabled{false};
+    std::int32_t uses{0};
+    std::int32_t max_uses{0};
+};
+
+struct TradeListPacket {
+    std::int32_t window_id{0};
+    std::vector<TradeOffer> trades;
+};
+
 // S2D Open Window (minimal).
 struct OpenWindowPacket {
     std::uint8_t window_id{0};
@@ -434,6 +449,8 @@ std::vector<std::uint8_t> encode_plugin_message_string(std::string_view channel,
 std::vector<std::uint8_t> encode_plugin_message_two_ints(std::string_view channel,
                                                          std::int32_t a,
                                                          std::int32_t b);
+std::vector<std::uint8_t> encode_plugin_message_int(std::string_view channel,
+                                                    std::int32_t value);
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data = 0);
 
 // Decoders (operate on packet payload AFTER VarInt length and VarInt packet_id)
@@ -458,6 +475,7 @@ ReadResult<SetSlotPacket> decode_set_slot(ByteReader& r) noexcept;
 ReadResult<PlayerAbilitiesPacket> decode_player_abilities(ByteReader& r) noexcept;
 ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) noexcept;
 ReadResult<CustomPayloadPacket> decode_custom_payload(ByteReader& r) noexcept;
+ReadResult<TradeListPacket> decode_trade_list(ByteReader& r) noexcept;
 ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept;
 ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept;
 ReadResult<WindowPropertyPacket> decode_window_property(ByteReader& r) noexcept;

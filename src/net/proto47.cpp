@@ -534,6 +534,13 @@ std::vector<std::uint8_t> encode_plugin_message_two_ints(std::string_view channe
     return encode_custom_payload(channel, payload.buffer());
 }
 
+std::vector<std::uint8_t> encode_plugin_message_int(std::string_view channel,
+                                                    std::int32_t value) {
+    ByteWriter payload(4U);
+    payload.write_i32(value);
+    return encode_custom_payload(channel, payload.buffer());
+}
+
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data) {
     ByteWriter w(16U);
     w.write_varint(entity_id);
@@ -900,6 +907,31 @@ ReadResult<CustomPayloadPacket> decode_custom_payload(ByteReader& r) noexcept {
         pkt.data.resize(rem);
         const WireError err = r.read_bytes(pkt.data.data(), rem);
         if (err != WireError::ok) return {pkt, err};
+    }
+    return {pkt, WireError::ok};
+}
+
+ReadResult<TradeListPacket> decode_trade_list(ByteReader& r) noexcept {
+    TradeListPacket pkt{};
+    const auto wid = r.read_i32();
+    if (!wid.ok()) return {pkt, wid.error};
+    pkt.window_id = wid.value;
+    const auto size = r.read_u8();
+    if (!size.ok()) return {pkt, size.error};
+    pkt.trades.clear();
+    pkt.trades.reserve(size.value);
+    for (std::uint8_t i = 0; i < size.value; ++i) {
+        TradeOffer t{};
+        const auto in1 = decode_slot(r); if (!in1.ok()) return {pkt, in1.error}; t.input1 = in1.value;
+        const auto out = decode_slot(r); if (!out.ok()) return {pkt, out.error}; t.output = out.value;
+        const auto has2 = r.read_bool(); if (!has2.ok()) return {pkt, has2.error}; t.has_second = has2.value;
+        if (t.has_second) {
+            const auto in2 = decode_slot(r); if (!in2.ok()) return {pkt, in2.error}; t.input2 = in2.value;
+        }
+        const auto dis = r.read_bool(); if (!dis.ok()) return {pkt, dis.error}; t.disabled = dis.value;
+        const auto uses = r.read_i32(); if (!uses.ok()) return {pkt, uses.error}; t.uses = uses.value;
+        const auto maxUses = r.read_i32(); if (!maxUses.ok()) return {pkt, maxUses.error}; t.max_uses = maxUses.value;
+        pkt.trades.push_back(t);
     }
     return {pkt, WireError::ok};
 }
