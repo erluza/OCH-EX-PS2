@@ -23,12 +23,21 @@
 #include "world/entity/animal/wolf.h"
 #include "world/entity/animal/ozelot.h"
 #include "world/entity/animal/mushroom_cow.h"
+#include "world/entity/animal/squid.h"
+#include "world/entity/animal/snow_man.h"
+#include "world/entity/animal/villager_golem.h"
 #include "world/entity/monster/zombie.h"
 #include "world/entity/monster/skeleton.h"
 #include "world/entity/monster/creeper.h"
 #include "world/entity/monster/spider.h"
 #include "world/entity/monster/enderman.h"
 #include "world/entity/monster/slime.h"
+#include "world/entity/monster/pig_zombie.h"
+#include "world/entity/monster/witch.h"
+#include "world/entity/monster/silverfish.h"
+#include "world/entity/monster/lava_slime.h"
+#include "world/entity/monster/blaze.h"
+#include "world/entity/monster/ghast.h"
 #include "world/entity/npc/villager.h"
 
 extern bool g_worldBuilt;
@@ -858,15 +867,24 @@ void RemoteClient::handle_spawn_mob(World* world, const proto47::SpawnMobPacket&
         case 52: m = new Spider(&g_level); break;
         case 54: m = new Zombie(&g_level); break;
         case 55: m = new Slime(&g_level); break;
+        case 56: m = new Ghast(&g_level); break;
+        case 57: m = new PigZombie(&g_level); break;
         case 58: m = new Enderman(&g_level); break;
+        case 59: m = new Spider(&g_level); break; // Cave spider fallback
+        case 60: m = new Silverfish(&g_level); break;
+        case 61: m = new Blaze(&g_level); break;
+        case 62: m = new LavaSlime(&g_level); break;
+        case 66: m = new Witch(&g_level); break;
         case 90: m = new Pig(&g_level); break;
         case 91: m = new Sheep(&g_level); break;
         case 92: m = new Cow(&g_level); break;
         case 93: m = new Chicken(&g_level); break;
-        case 94: break; // Squid not mapped
+        case 94: m = new Squid(&g_level); break;
         case 95: m = new Wolf(&g_level); break;
         case 96: m = new MushroomCow(&g_level); break;
+        case 97: m = new SnowMan(&g_level); break;
         case 98: m = new Ozelot(&g_level); break;
+        case 99: m = new VillagerGolem(&g_level); break;
         case 120: m = new Villager(&g_level); break;
         default: break;
     }
