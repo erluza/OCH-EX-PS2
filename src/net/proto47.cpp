@@ -525,6 +525,15 @@ std::vector<std::uint8_t> encode_plugin_message_string(std::string_view channel,
     return encode_custom_payload(channel, payload.buffer());
 }
 
+std::vector<std::uint8_t> encode_plugin_message_two_ints(std::string_view channel,
+                                                         std::int32_t a,
+                                                         std::int32_t b) {
+    ByteWriter payload(8U);
+    payload.write_i32(a);
+    payload.write_i32(b);
+    return encode_custom_payload(channel, payload.buffer());
+}
+
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data) {
     ByteWriter w(16U);
     w.write_varint(entity_id);

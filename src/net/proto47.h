@@ -426,6 +426,9 @@ std::vector<std::uint8_t> encode_custom_payload(std::string_view channel,
                                                 const std::vector<std::uint8_t>& data);
 std::vector<std::uint8_t> encode_plugin_message_string(std::string_view channel,
                                                        std::string_view value);
+std::vector<std::uint8_t> encode_plugin_message_two_ints(std::string_view channel,
+                                                         std::int32_t a,
+                                                         std::int32_t b);
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data = 0);
 
 // Decoders (operate on packet payload AFTER VarInt length and VarInt packet_id)

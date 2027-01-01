@@ -658,6 +658,16 @@ void RemoteClient::send_anvil_item_name(std::string_view name) {
     send_plugin_message_string("MC|ItemName", name);
 }
 
+void RemoteClient::send_beacon_effects(std::int32_t primary,
+                                       std::int32_t secondary) {
+    // 1.8 beacon selection uses the MC|Beacon plugin channel with two ints.
+    if (!started_ || stopped_ || !stats_.joined) return;
+    if (session_.send_framed(proto47::encode_plugin_message_two_ints("MC|Beacon", primary, secondary)) !=
+        proto47::SessionStatus::ok) {
+        stats_.last_error = session_.last_error();
+    }
+}
+
 void RemoteClient::send_entity_action(std::int32_t action, std::int32_t aux_data) {
     if (!started_ || stopped_ || !stats_.joined) return;
     if (session_.send_framed(proto47::encode_entity_action(session_.entity_id(), action, aux_data)) != proto47::SessionStatus::ok)

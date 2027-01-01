@@ -173,6 +173,9 @@ public:
     // Sends the 1.8 anvil rename through the MC|ItemName plugin channel.
     void send_anvil_item_name(std::string_view name);
 
+    // Sends the 1.8 beacon effect selection through MC|Beacon.
+    void send_beacon_effects(std::int32_t primary, std::int32_t secondary);
+
     // Sends C0B Entity Action.
     void send_entity_action(std::int32_t action, std::int32_t aux_data = 0);
 

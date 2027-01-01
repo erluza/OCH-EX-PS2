@@ -819,6 +819,16 @@ void test_session_transaction_and_click_codec() {
     expect_true(c17n_r.read_string().value == "MC|ItemName", "C17 name channel");
     expect_true(c17n_r.read_string().value == "Excalibur", "C17 name payload");
     expect_true(c17n_r.at_end(), "C17 name end");
+
+    // 1.8 beacon selection is MC|Beacon with two ints (primary, secondary).
+    const auto c17_beacon = encode_plugin_message_two_ints("MC|Beacon", 1, 10);
+    const auto c17b_peek = peek_packet_frame(c17_beacon.data(), c17_beacon.size());
+    ByteReader c17b_r(c17_beacon.data() + c17b_peek.header_bytes, c17b_peek.body_bytes);
+    expect_true(c17b_r.read_varint().value == 0x17, "C17 beacon id");
+    expect_true(c17b_r.read_string().value == "MC|Beacon", "C17 beacon channel");
+    expect_true(c17b_r.read_i32().value == 1, "C17 beacon primary");
+    expect_true(c17b_r.read_i32().value == 10, "C17 beacon secondary");
+    expect_true(c17b_r.at_end(), "C17 beacon end");
 }
 
 void test_client_settings_movement() {

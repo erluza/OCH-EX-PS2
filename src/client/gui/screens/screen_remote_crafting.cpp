@@ -105,6 +105,8 @@ static const char* s_title = "Container";
 static int s_props[16];
 static int s_prop_count = 0;
 static char s_anvil_name[96] = "";
+static int s_beacon_primary = 0;
+static int s_beacon_secondary = 0;
 
 // Generic remote special-control geometry (panel-relative coordinates).
 static const float kAnvilNameX = 12.0f, kAnvilNameY = 25.0f;
@@ -198,6 +200,35 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
                 }
             }
         }
+
+        if (s_kind == RK_BEACON) {
+            static const int kPrimary[5] = { 1, 3, 11, 8, 5 };
+            for (int i = 0; i < 5; ++i) {
+                const float bx = 10.0f + i * 40.0f;
+                const float by = 26.0f;
+                if (pointInRect(lx, ly, bx, by, 38.0f, 12.0f)) {
+                    s_beacon_primary = kPrimary[i];
+                    if (s_beacon_secondary != 0 && s_beacon_secondary != 10)
+                        s_beacon_secondary = s_beacon_primary;
+                    return;
+                }
+            }
+            for (int i = 0; i < 3; ++i) {
+                const float bx = 10.0f + i * 52.0f;
+                const float by = 52.0f;
+                if (pointInRect(lx, ly, bx, by, 50.0f, 12.0f)) {
+                    if (i == 0) s_beacon_secondary = 0;
+                    else if (i == 1) s_beacon_secondary = 10;
+                    else s_beacon_secondary = s_beacon_primary;
+                    return;
+                }
+            }
+            if (pointInRect(lx, ly, 168.0f, 52.0f, 42.0f, 12.0f)) {
+                och::net::RemoteClient::instance().send_beacon_effects(
+                    s_beacon_primary, s_beacon_secondary);
+                return;
+            }
+        }
     }
 
     bool extraInput(unsigned int pressed) override {
@@ -250,10 +281,36 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
                                     available ? 0xFF202020u : 0xFF505050u,
                                     1.0f, kEnchantW - 8.0f);
             }
-        } else if (s_kind == RK_BEACON && s_prop_count >= 1) {
+        } else if (s_kind == RK_BEACON) {
+            static const int kPrimary[5] = { 1, 3, 11, 8, 5 }; // Speed,Haste,Resist,Jump,Strength
+            static const char* kPrimaryName[5] = { "Speed", "Haste", "Resist", "Jump", "Stren" };
+            const int level = s_prop_count > 0 ? s_props[0] : 0;
             char buf[64];
-            std::snprintf(buf, sizeof(buf), "Power: %d", s_props[0]);
-            drawGridLabel(s, 0, buf);
+            std::snprintf(buf, sizeof(buf), "Beacon level: %d", level);
+            lceDrawLabel(s, 10.0f, 6.0f, 200.0f, 8.0f, buf, LCE_ALIGN_LEFT);
+            lceDrawLabel(s, 10.0f, 16.0f, 200.0f, 8.0f, "Primary", LCE_ALIGN_LEFT);
+            for (int i = 0; i < 5; ++i) {
+                const float bx = 10.0f + i * 40.0f;
+                const float by = 26.0f;
+                const bool sel = (s_beacon_primary == kPrimary[i]);
+                guiFill(px0 + bx, py0 + by, 38.0f, 12.0f, sel ? 0xFF6FAF6Fu : 0xFF8A8A8Au);
+                fontDrawTextClipped(&s.font, px0 + bx + 2.0f, py0 + by + 2.0f,
+                                    kPrimaryName[i], 0xFF101010u, 1.0f, 34.0f);
+            }
+            lceDrawLabel(s, 10.0f, 42.0f, 200.0f, 8.0f, "Secondary", LCE_ALIGN_LEFT);
+            const char* secNames[3] = { "None", "Regen", "Pwr II" };
+            for (int i = 0; i < 3; ++i) {
+                const float bx = 10.0f + i * 52.0f;
+                const float by = 52.0f;
+                const bool sel = (i == 0) ? (s_beacon_secondary == 0)
+                               : (i == 1) ? (s_beacon_secondary == 10)
+                                          : (s_beacon_secondary != 0 && s_beacon_secondary == s_beacon_primary);
+                guiFill(px0 + bx, py0 + by, 50.0f, 12.0f, sel ? 0xFF6FAF6Fu : 0xFF8A8A8Au);
+                fontDrawTextClipped(&s.font, px0 + bx + 2.0f, py0 + by + 2.0f,
+                                    secNames[i], 0xFF101010u, 1.0f, 46.0f);
+            }
+            guiFill(px0 + 168.0f, py0 + 52.0f, 42.0f, 12.0f, 0xFFC6C6C6u);
+            fontDrawTextClipped(&s.font, px0 + 172.0f, py0 + 54.0f, "Done", 0xFF202020u, 1.0f, 34.0f);
         }
     }
 
@@ -296,6 +353,8 @@ static void openKind(RemoteKind k, unsigned char windowId, const char* title) {
     for (int i = 0; i < 16; ++i) s_props[i] = 0;
     s_prop_count = 0;
     s_anvil_name[0] = '\0';
+    s_beacon_primary = 0;
+    s_beacon_secondary = 0;
     screenFor(k).openAsBlockScreen();
     g_remoteSimpleContainerOpen = true;
 }
@@ -347,6 +406,11 @@ void lceRemoteSimpleSetProperty(int property, int value) {
     if (!s_remote || property < 0 || property >= 16) return;
     s_props[property] = value;
     if (property + 1 > s_prop_count) s_prop_count = property + 1;
+    if (s_kind == RK_BEACON) {
+        // 1.8 beacon: 0=levels, 1=primary, 2=secondary.
+        if (property == 1) s_beacon_primary = value;
+        if (property == 2) s_beacon_secondary = value;
+    }
 }
 
 bool lceRemoteAnvilIsOpen() {
