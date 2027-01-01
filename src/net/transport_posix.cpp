@@ -1,17 +1,45 @@
 #include "net/transport.h"
 
-#if (defined(PLATFORM_PC) || defined(PLATFORM_ANDROID)) && !defined(_WIN32)
+#if ((defined(PLATFORM_PC) || defined(PLATFORM_ANDROID)) && !defined(_WIN32)) || defined(PLATFORM_PS2)
 
 #include <cerrno>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <string>
+
+#if defined(PLATFORM_PS2)
+#include <ps2ip.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include <tcpip.h>
+// ps2ip's sys/socket.h defines `disconnect` as a macro alias to close(),
+// which collides with ITransport::disconnect().
+#ifdef disconnect
+#undef disconnect
+#endif
+// ioctl aliases are macros to undeclared ioctl(); use the real lwIP symbol.
+#ifdef lwip_ioctl
+#undef lwip_ioctl
+#endif
+#ifdef ioctlsocket
+#undef ioctlsocket
+#endif
+extern "C" int lwip_ioctl(int s, long cmd, void *argp);
+extern "C" bool ps2NetInitOnce(char* err, std::size_t err_cap);
+#else
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/tcp.h>
 #include <poll.h>
-#include <string>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+#endif
 
 namespace och::net {
 
@@ -24,6 +52,15 @@ public:
 
     NetStatus connect(std::string_view host, std::uint16_t port) override {
         disconnect();
+
+#if defined(PLATFORM_PS2)
+        {
+            char err[96] = {};
+            if (!ps2NetInitOnce(err, sizeof(err))) {
+                return NetStatus::connect_failed;
+            }
+        }
+#endif
 
         const std::string host_str(host);
         const std::string port_str = std::to_string(port);
@@ -62,10 +99,17 @@ public:
             return NetStatus::connect_failed;
         }
 
+#if defined(PLATFORM_PS2)
+        {
+            unsigned long nb = 1;
+            (void)lwip_ioctl(sock, static_cast<long>(FIONBIO), &nb);
+        }
+#else
         const int flags = ::fcntl(sock, F_GETFL, 0);
         if (flags >= 0) {
             (void)::fcntl(sock, F_SETFL, flags | O_NONBLOCK);
         }
+#endif
 
         fd_ = sock;
         return NetStatus::ok;
@@ -86,16 +130,34 @@ public:
         }
         std::size_t sent = 0U;
         while (sent < size) {
+#if defined(PLATFORM_PS2)
+            const int n = ::send(fd_, reinterpret_cast<const char*>(data + sent), static_cast<int>(size - sent), 0);
+#else
             const ssize_t n = ::send(fd_, data + sent, size - sent, MSG_NOSIGNAL);
+#endif
             if (n > 0) {
                 sent += static_cast<std::size_t>(n);
                 continue;
             }
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK
+#if defined(EINPROGRESS)
+                          || errno == EINPROGRESS
+#endif
+                          )) {
                 // send_all must not report would_block mid-buffer: the
                 // caller cannot know how much was already sent and a
                 // retry would duplicate the prefix. Wait for writability
                 // and finish the buffer instead.
+#if defined(PLATFORM_PS2)
+                fd_set wfds;
+                FD_ZERO(&wfds);
+                FD_SET(fd_, &wfds);
+                int pr = ::select(fd_ + 1, nullptr, &wfds, nullptr, nullptr);
+                if (pr <= 0) {
+                    disconnect();
+                    return NetStatus::io_error;
+                }
+#else
                 struct pollfd pfd {};
                 pfd.fd = fd_;
                 pfd.events = POLLOUT;
@@ -107,6 +169,7 @@ public:
                     disconnect();
                     return NetStatus::io_error;
                 }
+#endif
                 continue;
             }
             disconnect();
@@ -145,6 +208,250 @@ private:
 
 std::unique_ptr<ITransport> create_default_transport() {
     return std::make_unique<PosixTcpTransport>();
+}
+
+}  // namespace och::net
+
+#elif defined(PLATFORM_WII)
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+#include <network.h>
+
+namespace och::net {
+
+namespace {
+
+static bool g_wiiNetReady = false;
+
+static bool ensureWiiNet() {
+    if (g_wiiNetReady) return true;
+    char localip[16] = {};
+    char netmask[16] = {};
+    char gateway[16] = {};
+    const s32 rc = if_config(localip, netmask, gateway, TRUE, 20);
+    if (rc < 0) return false;
+    g_wiiNetReady = true;
+    return true;
+}
+
+class WiiTcpTransport final : public ITransport {
+public:
+    WiiTcpTransport() = default;
+    ~WiiTcpTransport() override { disconnect(); }
+
+    NetStatus connect(std::string_view host, std::uint16_t port) override {
+        disconnect();
+        if (!ensureWiiNet()) return NetStatus::connect_failed;
+
+        const std::string host_str(host);
+        struct hostent* he = net_gethostbyname(host_str.c_str());
+        if (!he || !he->h_addr_list || !he->h_addr_list[0]) {
+            return NetStatus::resolve_failed;
+        }
+
+        const s32 sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+        if (sock < 0) return NetStatus::connect_failed;
+
+        struct sockaddr_in sa {};
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons(port);
+        std::memcpy(&sa.sin_addr, he->h_addr_list[0], static_cast<std::size_t>(he->h_length));
+
+        if (net_connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa)) < 0) {
+            net_close(sock);
+            return NetStatus::connect_failed;
+        }
+
+        u32 nb = 1;
+        (void)net_ioctl(sock, FIONBIO, &nb);
+
+        fd_ = sock;
+        return NetStatus::ok;
+    }
+
+    void disconnect() noexcept override {
+        if (fd_ >= 0) {
+            net_close(fd_);
+            fd_ = -1;
+        }
+    }
+
+    bool is_connected() const noexcept override { return fd_ >= 0; }
+
+    NetStatus send_all(const std::uint8_t* data, std::size_t size) override {
+        if (fd_ < 0) return NetStatus::disconnected;
+        std::size_t sent = 0U;
+        while (sent < size) {
+            const s32 n = net_send(fd_, data + sent, static_cast<s32>(size - sent), 0);
+            if (n > 0) {
+                sent += static_cast<std::size_t>(n);
+                continue;
+            }
+            if (n == -EAGAIN || n == -EWOULDBLOCK || n == -EINPROGRESS) {
+                struct pollsd pfd {};
+                pfd.socket = static_cast<u32>(fd_);
+                pfd.events = POLLWRNORM;
+                const s32 pr = net_poll(&pfd, 1, -1);
+                if (pr <= 0) { disconnect(); return NetStatus::io_error; }
+                continue;
+            }
+            disconnect();
+            return NetStatus::io_error;
+        }
+        return NetStatus::ok;
+    }
+
+    RecvResult recv_some(std::uint8_t* dst, std::size_t max_bytes) override {
+        if (fd_ < 0) return {0U, NetStatus::disconnected};
+        if (dst == nullptr || max_bytes == 0U) return {0U, NetStatus::ok};
+        const s32 n = net_recv(fd_, dst, static_cast<s32>(max_bytes), 0);
+        if (n > 0) return {static_cast<std::size_t>(n), NetStatus::ok};
+        if (n == 0) { disconnect(); return {0U, NetStatus::disconnected}; }
+        if (n == -EAGAIN || n == -EWOULDBLOCK) return {0U, NetStatus::would_block};
+        disconnect();
+        return {0U, NetStatus::io_error};
+    }
+
+private:
+    s32 fd_{-1};
+};
+
+}  // namespace
+
+std::unique_ptr<ITransport> create_default_transport() {
+    return std::make_unique<WiiTcpTransport>();
+}
+
+}  // namespace och::net
+
+#elif defined(__3DS__) || defined(PLATFORM_3DS)
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <malloc.h>
+
+#include <3ds.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <sys/time.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+namespace och::net {
+
+namespace {
+
+static bool g_ctrNetReady = false;
+static void* g_ctrSocBuf = nullptr;
+
+static bool ensureCtrNet() {
+    if (g_ctrNetReady) return true;
+    if (!g_ctrSocBuf) {
+        g_ctrSocBuf = memalign(0x1000, 0x100000);
+        if (!g_ctrSocBuf) return false;
+    }
+    const Result rc = socInit(reinterpret_cast<u32*>(g_ctrSocBuf), 0x100000);
+    if (R_FAILED(rc)) return false;
+    g_ctrNetReady = true;
+    return true;
+}
+
+class CtrTcpTransport final : public ITransport {
+public:
+    CtrTcpTransport() = default;
+    ~CtrTcpTransport() override { disconnect(); }
+
+    NetStatus connect(std::string_view host, std::uint16_t port) override {
+        disconnect();
+        if (!ensureCtrNet()) return NetStatus::connect_failed;
+
+        const std::string host_str(host);
+        const std::string port_str = std::to_string(port);
+
+        struct addrinfo hints{};
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        struct addrinfo* result = nullptr;
+        if (::getaddrinfo(host_str.c_str(), port_str.c_str(), &hints, &result) != 0 || result == nullptr) {
+            return NetStatus::resolve_failed;
+        }
+
+        int sock = -1;
+        for (struct addrinfo* rp = result; rp != nullptr; rp = rp->ai_next) {
+            sock = ::socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+            if (sock < 0) continue;
+            const int nodelay = 1;
+            (void)::setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+            if (::connect(sock, rp->ai_addr, rp->ai_addrlen) == 0) break;
+            ::close(sock);
+            sock = -1;
+        }
+        ::freeaddrinfo(result);
+        if (sock < 0) return NetStatus::connect_failed;
+
+        const int flags = ::fcntl(sock, F_GETFL, 0);
+        if (flags >= 0) (void)::fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+        fd_ = sock;
+        return NetStatus::ok;
+    }
+
+    void disconnect() noexcept override {
+        if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
+    }
+
+    bool is_connected() const noexcept override { return fd_ >= 0; }
+
+    NetStatus send_all(const std::uint8_t* data, std::size_t size) override {
+        if (fd_ < 0) return NetStatus::disconnected;
+        std::size_t sent = 0U;
+        while (sent < size) {
+            const ssize_t n = ::send(fd_, data + sent, size - sent, 0);
+            if (n > 0) { sent += static_cast<std::size_t>(n); continue; }
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS)) {
+                fd_set wfds;
+                FD_ZERO(&wfds);
+                FD_SET(fd_, &wfds);
+                const int pr = ::select(fd_ + 1, nullptr, &wfds, nullptr, nullptr);
+                if (pr <= 0) { disconnect(); return NetStatus::io_error; }
+                continue;
+            }
+            disconnect();
+            return NetStatus::io_error;
+        }
+        return NetStatus::ok;
+    }
+
+    RecvResult recv_some(std::uint8_t* dst, std::size_t max_bytes) override {
+        if (fd_ < 0) return {0U, NetStatus::disconnected};
+        if (dst == nullptr || max_bytes == 0U) return {0U, NetStatus::ok};
+        const ssize_t n = ::recv(fd_, dst, max_bytes, 0);
+        if (n > 0) return {static_cast<std::size_t>(n), NetStatus::ok};
+        if (n == 0) { disconnect(); return {0U, NetStatus::disconnected}; }
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return {0U, NetStatus::would_block};
+        disconnect();
+        return {0U, NetStatus::io_error};
+    }
+
+private:
+    int fd_{-1};
+};
+
+}  // namespace
+
+std::unique_ptr<ITransport> create_default_transport() {
+    return std::make_unique<CtrTcpTransport>();
 }
 
 }  // namespace och::net
