@@ -1,6 +1,8 @@
 #include "world/level/local_players.h"
 #include "platform/sys.h"
 #include "client/gamemode/gamemode.h"
+#include "net/client_sync.h"
+#include "net/proto47.h"
 #include "world/food/food_constants.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
@@ -93,6 +95,18 @@ void playerDropSelected(bool all) {
     if (!g_level.player) return;
     ItemInstance* held = g_level.player->inventory->getSelected();
     if (!held || held->isNull()) return;
+
+    if (g_remoteWorld) {
+        // Remote sessions must not spawn local item entities: ask the server
+        // to drop the selected stack/item (Protocol-47 player digging status).
+        och::net::RemoteClient::instance().send_digging(
+            all ? och::net::proto47::DigStatus::drop_item_stack
+                : och::net::proto47::DigStatus::drop_item,
+            0, 0, 0, 0);
+        soundPlay("random.pop", 0.3f, 1.0f);
+        itemHandItemUsed();
+        return;
+    }
 
     ItemInstance piece = g_level.player->inventory->removeSelected(all ? held->count : 1);
     if (piece.isNull()) return;
@@ -287,6 +301,16 @@ static void breakTargetedBlock(const BlockHit& hit) {
         g_creativePlayerBreak = false;
         if (!cleared)
             BREAK_REFUSE("storage");
+
+        if (g_remoteWorld && cleared) {
+            // Optimistic local break above; tell the server and let its block
+            // updates authoritatively correct the result.
+            auto& rc = och::net::RemoteClient::instance();
+            rc.send_digging(och::net::proto47::DigStatus::started_destroy,
+                            hit.x, hit.y, hit.z, hit.face);
+            rc.send_digging(och::net::proto47::DigStatus::finished_destroy,
+                            hit.x, hit.y, hit.z, hit.face);
+        }
 
         if (cleared) Tile::tiles[brokenId]->destroy(&g_world, hit.x, hit.y, hit.z, brokenData);
         playTileBreakSound(brokenId, hit.x, hit.y, hit.z);
@@ -618,9 +642,20 @@ void GameMode::handleInput(unsigned int pressed, unsigned int held) {
 
                 ItemInstance* usedSel = g_level.player->inventory->getSelected();
                 const int usedId = usedSel && !usedSel->isNull() ? usedSel->id : 0;
+                och::net::proto47::SlotData heldPkt;
+                if (usedSel && !usedSel->isNull()) {
+                    heldPkt.block_id = static_cast<std::int16_t>(usedSel->id);
+                    heldPkt.count = static_cast<std::uint8_t>(usedSel->count > 255 ? 255 : usedSel->count);
+                    heldPkt.damage = static_cast<std::uint16_t>(usedSel->data);
+                }
                 hintsUseItemOn(worldBlock(&g_world, hit.x, hit.y, hit.z));
                 bool consumed = !throwing && g_gameMode->useItemOn(g_level.player->inventory->getSelected(),
                                                       hit, &placedBlock);
+                if (g_remoteWorld && (consumed || placedBlock)) {
+                    och::net::RemoteClient::instance().send_placement(
+                        hit.x, hit.y, hit.z, hit.face, heldPkt,
+                        hit.clickX, hit.clickY, hit.clickZ);
+                }
                 if (placedBlock && usedId) hintsUseItem(usedId);
 
                 clickPlacedBlock(g_gameMode->isCreative() && placedBlock);
@@ -674,7 +709,11 @@ void gameModeInit(int gameType) {
     bool creative = (gameType == 1);
     gameModeMake(creative);
 
-    g_level.player->inventory->reinit(creative);
+    // Remote bootstrap calls this before playerSpawnAt() creates the local
+    // player; a freshly constructed LocalPlayer already starts with a clean
+    // inventory, so only reinit an existing one.
+    if (g_level.player && g_level.player->inventory)
+        g_level.player->inventory->reinit(creative);
     if (creative) gameOptionSet(HOST_BEEN_IN_CREATIVE, true);
     hintsInit(tutorial::tutorialMode());
 }
@@ -1083,7 +1122,6 @@ static const char* touchVerb() {
     return 0;
 }
 #endif
-
 
 bool gameModeIsCreative() { return g_gameMode && g_gameMode->isCreative(); }
 void gameModeSetCreative(bool creative) {

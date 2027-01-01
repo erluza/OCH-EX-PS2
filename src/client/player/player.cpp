@@ -18,7 +18,6 @@
 #include "client/player/player.h"
 #include "net/client_sync.h"
 #include "client/gui/screens/menu.h"
-#include "client/gui/screens/abstract_container_screen.h"
 #include "world/level/tile/tile_gui_hooks.h"
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/control_scheme.h"
@@ -108,6 +107,9 @@ bool g_dimHopExact = false;
 static float s_dimHopAt[5];
 
 void playerRequestDimensionChange(int target) {
+    // Remote Protocol-47 sessions do not use the single-player dimension
+    // save/teardown state machine.
+    if (g_remoteWorld) return;
     if (g_dimHopTarget != DIM_NO_HOP) return;
     g_dimHopTarget = target;
     g_dimHopFrom = g_dimension;
@@ -350,7 +352,30 @@ void playerLeave() {
 }
 #endif
 
+void playerRequestRemoteRespawn() {
+    LocalPlayer* p = g_level.player;
+    if (!g_remoteWorld || !p) return;
 
+    // Ask the server to respawn this entity. Do not run the local spawn
+    // placement path: the authoritative S08 after S07 supplies coordinates.
+    och::net::RemoteClient::instance().send_respawn_request();
+
+    p->health = p->getMaxHealth();
+    p->foodData = FoodData();
+    p->setSprinting(false);
+    p->deathTime = 0;
+    p->hurtTime = 0;
+    p->invulnerableTime = 0;
+    p->onFire = 0;
+    p->removeAllEffects();
+
+    g_deadScreen = false;
+    g_remoteAwaitingSpawn = true;
+}
+
+#if defined(PLATFORM_PC)
+// Chat is currently opened from the PC keyboard (T). Console chat entry goes
+// through the same OSK result path (gameChatSubmit) once a binding exists.
 static void gameChatOpen() {
     if (!g_remoteWorld || !g_worldBuilt || !g_level.player) return;
     if (g_deadScreen || g_paused || g_optionsOpen || g_gameInfoOpen ||
@@ -359,6 +384,7 @@ static void gameChatOpen() {
         return;
     startOsk(OSK_TARGET_CHAT, "Chat / command:", "", 100);
 }
+#endif
 
 void gameChatSubmit(const char* text) {
     if (text == nullptr) return;
@@ -366,6 +392,7 @@ void gameChatSubmit(const char* text) {
     if (*text == '\0' || !g_remoteWorld) return;
     och::net::RemoteClient::instance().send_chat_message(text);
 }
+
 void releaseWorldAndPlayer() {
     extern void skyFreeStars(void);
     extern void cloudFreeMesh(void);
@@ -398,6 +425,9 @@ void releaseWorldAndPlayer() {
 #endif
     gameModeShutdown();
     g_worldBuilt = false;
+    g_remoteWorld = false;
+    g_remoteAwaitingSpawn = false;
+    och::net::remote_client_world_released();
 #if MAX_LOCAL_PLAYERS > 1
     g_dimSplit = false;
 #endif
@@ -437,6 +467,7 @@ void quitToMenuNoSave(MenuState& s) {
     }
 
     releaseWorldAndPlayer();
+    gameLoadStateReset();
 
     LevelStorage::discardUnsaved(activeDir);
 
@@ -582,7 +613,7 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
         if (g_worldBuilt && g_level.player) particlesTick(&g_world, g_level.player->x, g_level.player->y, g_level.player->z);
         profEnd(PROF_TPART);
 
-        if (g_worldBuilt && g_autosave > 0 && !gameOption(HOST_DISABLE_SAVING)) {
+        if (g_worldBuilt && !g_remoteWorld && g_autosave > 0 && !gameOption(HOST_DISABLE_SAVING)) {
             ++g_autosaveTick;
 
             int remaining = g_autosave - g_autosaveTick;
@@ -822,6 +853,7 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
             optionSetIndex(c, r, on);
             if (optionFind("Show Coordinates", &c, &r)) optionSetIndex(c, r, on);
         }
+        if (x.chatPressed) gameChatOpen();
     }
 #endif
 

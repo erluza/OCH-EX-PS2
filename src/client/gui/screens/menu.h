@@ -96,7 +96,13 @@ struct ButtonHint { ButtonIcon icon; unsigned int btn; const char* label; };
 #define UI_HINT_S   1.0f
 
 #define UI_HINT_GAP 2.0f
+#if defined(PLATFORM_PS2)
+// Heritage's legacy hint row sits at legacyHintRowY(256) = 232/256 of the
+// canvas (~247 on the 272-tall frame), with text scaled 0.85 inside the row.
+#define UI_HINTS_Y  247.0f
+#else
 #define UI_HINTS_Y  (272.0f - 15.0f * UI_HINT_S - UI_HINT_GAP)
+#endif
 
 ButtonIcon menuShoulderIcon(bool right);
 

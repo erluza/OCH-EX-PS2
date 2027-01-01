@@ -216,10 +216,13 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 };
 
 #if defined(PLATFORM_PS2)
-// PS2: local Game/Graphics counts ({15, ..., 15}) with upstream's extra
-// Input row (Auto Swim): Sens, Dead Zone, Auto Jump, Japanese Layout,
-// Control Scheme, Auto Swim.
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 15, 9 };
+// PS2 counts after the upstream 2.2.1 merge. Game has the 15 Heritage rows
+// (Difficulty..Hints) plus the 3 MAX_LOCAL_PLAYERS split/crosshair rows
+// (Large Crosshair, Large Split Crosshair, Vertical Split Screen) appended
+// at indices 15..17; optionsApply() reads those relative to count-1.
+// Input is 6 (Sens, Dead Zone, Auto Jump, Japanese Layout, Scheme, Auto Swim),
+// Graphics 15, Audio 9. GUI Size stays excluded on PS2.
+static const int g_optionRowCount[OPT_CATEGORIES] = { 18, 6, 15, 9 };
 #elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 19, 6, 15, 9 };
 #elif defined(PLATFORM_ANDROID)

@@ -1,5 +1,3 @@
-int g_paperDoll = 0;
-
 #include "util/prof.h"
 #include "render/render_manager.h"
 #include "gpu/spawn_egg_colors.h"
@@ -929,14 +927,68 @@ void playerNameTagRender(const LocalPlayer* p, const char* name, unsigned int co
 }
 #endif
 
-int g_animatedCharacter = 0;
+int g_paperDoll = 0;
 
+#if !defined(PLATFORM_PS2)
 static bool dollSprintSignal(LocalPlayer* p) { return p->isSprinting(); }
+#endif
 
 void playerModelRenderPaperDoll(float a, bool displayGui) {
     LocalPlayer* p = g_level.player;
     if (!p) return;
 
+#if defined(PLATFORM_PS2)
+    // OptiCraft Heritage LegacyPlayerIndicator: shown only while flying,
+    // sneaking, sprinting or riding (no lingering timer), on the legacy canvas.
+    if (!displayGui) return;
+    if (!p->flying && !p->sneaking && !p->isSprinting() && !p->riding) return;
+    if (p->health <= 0 && p->deathTime >= 20) return;
+    if (!skinTexture()) return;
+    buildParts();
+
+    // Heritage constants live on the 455x256 legacy canvas; map them to the
+    // 480x272 PS2 canvas at the same on-screen size.
+    const float SX = 480.0f / 455.0f, SY = 272.0f / 256.0f;
+    const float dollScale = 12.0f * SY;
+    const float dollX = 31.0f * SX;
+    float dollY = 41.0f * SY;
+    extern int g_showFps, g_showCoords;
+    if (g_showFps || g_showCoords) {
+        // LegacyHudLayout::legacyHudInfoOverlayBottom: safeY 12 + boxH 13,
+        // plus one row step 12 when both overlays are visible.
+        const float overlayBottom = (12.0f + 13.0f + ((g_showFps && g_showCoords) ? 12.0f : 0.0f)) * SY;
+        const float below = overlayBottom + (3.0f + 23.5f) * SY;
+        if (below > dollY) dollY = below;
+    }
+
+    const int rx = (int)(dollX - 1.5f * dollScale), ry = (int)(dollY - 2.6f * dollScale);
+    beginGuiModel(rx, ry, (int)(3.0f * dollScale), (int)(3.2f * dollScale));
+
+    RenderVec3 pos = { dollX, dollY, 50.0f };                 g_renderer.MatrixTranslateV(&pos);
+    RenderVec3 ss  = { -dollScale, dollScale, dollScale };    g_renderer.MatrixScaleV(&ss);
+    g_renderer.MatrixRotateZ(PIF);
+
+    static const float C = -0.70710678f;
+    static const float toWorld[16] = {
+         C,    0.0f, -C,   0.0f,
+         0.0f, -1.0f, 0.0f, 0.0f,
+         C,    0.0f,  C,   0.0f,
+         0.0f, 0.0f,  0.0f, 1.0f,
+    };
+    g_renderer.MatrixRotateY(25.0f * DEG2RAD);   // Heritage kDollTurnDegrees
+    rotateLikeMobRenderer(p, 0.0f, a);
+
+    float iyaw = p->yRotO + (p->yRot - p->yRotO) * a;
+    float ibody = interpBodyYaw(p, a);
+    float headTurn = iyaw - ibody;
+    while (headTurn > 180.0f) headTurn -= 360.0f;
+    while (headTurn < -180.0f) headTurn += 360.0f;
+    if (headTurn > 50.0f) headTurn = 50.0f;
+    if (headTurn < -50.0f) headTurn = -50.0f;
+
+    drawPlayerModel(p, a, headTurn * DEG2RAD, 0.0f, 0xFFFFFFFFu, toWorld);
+    endGuiModel(true);
+#else
     static int characterDisplayTimer = 0;
     if (!displayGui)                characterDisplayTimer = 0;
     else if (p->sneaking)           characterDisplayTimer = 30;
@@ -1002,6 +1054,7 @@ void playerModelRenderPaperDoll(float a, bool displayGui) {
 
     endGuiModel(true);
     if (tvFrame) g_renderer.UiShift(0, 0);
+#endif
 }
 
 void playerModelRenderPreview(float sx, float sy, float scale) {

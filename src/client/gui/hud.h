@@ -31,10 +31,17 @@ static inline float hudLceScale() {
 #include "world/level/level.h"
 #endif
 static inline float hudLceScale() {
+#if defined(PLATFORM_PS2)
+    // OptiCraft Heritage's 16:9 legacy HUD stretches its 182 px hotbar by
+    // 185/182 on the 455-unit canvas; on ERLZ's 480x272 canvas the same
+    // visual size is (480/455) * (185/182). PS2 HUD size is fixed at default.
+    return (480.0f / 455.0f) * (185.0f / 182.0f);
+#else
 #if defined(PLATFORM_TV)
     if (g_level.playerCount > 1) return 1.0f;
 #endif
     return g_hudStyle == HUD_SIZE_3 ? 2.0f : g_hudStyle == HUD_SIZE_2 ? 1.5f : 1.0f;
+#endif
 }
 #endif
 
