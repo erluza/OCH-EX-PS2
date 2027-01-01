@@ -35,8 +35,10 @@ enum class ServerboundId : std::int32_t {
     play_click_window = 0x0E,
     play_close_window = 0x0D,
     play_confirm_transaction = 0x0F,
+    play_enchant_item = 0x11,
     play_client_settings = 0x15,
     play_client_status = 0x16,
+    play_custom_payload = 0x17,
 };
 
 enum class ClientboundId : std::int32_t {
@@ -419,6 +421,11 @@ std::vector<std::uint8_t> encode_held_item_change(std::int16_t slot);
 std::vector<std::uint8_t> encode_close_window(std::uint8_t window_id);
 std::vector<std::uint8_t> encode_confirm_transaction(const ConfirmTransactionPacket& pkt);
 std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt);
+std::vector<std::uint8_t> encode_enchant_item(std::uint8_t window_id, std::uint8_t option);
+std::vector<std::uint8_t> encode_custom_payload(std::string_view channel,
+                                                const std::vector<std::uint8_t>& data);
+std::vector<std::uint8_t> encode_plugin_message_string(std::string_view channel,
+                                                       std::string_view value);
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data = 0);
 
 // Decoders (operate on packet payload AFTER VarInt length and VarInt packet_id)

@@ -164,6 +164,15 @@ public:
                            std::uint8_t button, std::uint8_t mode,
                            const proto47::SlotData& clicked = {});
 
+    // Sends C11 Enchant Item (option 0..2) for an open enchanting table.
+    void send_enchant_item(std::uint8_t window_id, std::uint8_t option);
+
+    // Sends a C17 string plugin message (used by 1.8 MC|ItemName).
+    void send_plugin_message_string(std::string_view channel, std::string_view value);
+
+    // Sends the 1.8 anvil rename through the MC|ItemName plugin channel.
+    void send_anvil_item_name(std::string_view name);
+
     // Sends C0B Entity Action.
     void send_entity_action(std::int32_t action, std::int32_t aux_data = 0);
 

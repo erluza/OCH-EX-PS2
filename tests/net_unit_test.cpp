@@ -800,6 +800,25 @@ void test_session_transaction_and_click_codec() {
     expect_true(c0e_r.read_u8().value == 4, "C0E mode drop");
     expect_true(c0e_r.read_i16().value == -1, "C0E drop clicked item empty");
     expect_true(c0e_r.at_end(), "C0E drop end");
+
+    // C11 Enchant Item: window + option byte.
+    const auto c11 = encode_enchant_item(4, 2);
+    const auto c11_peek = peek_packet_frame(c11.data(), c11.size());
+    ByteReader c11_r(c11.data() + c11_peek.header_bytes, c11_peek.body_bytes);
+    expect_true(c11_r.read_varint().value == 0x11, "C11 id");
+    expect_true(c11_r.read_u8().value == 4, "C11 window");
+    expect_true(c11_r.read_u8().value == 2, "C11 option");
+    expect_true(c11_r.at_end(), "C11 end");
+
+    // 1.8 anvil rename is a C17 plugin message on MC|ItemName with a String
+    // payload; villager trade selection uses an Int payload on MC|TrSel.
+    const auto c17_name = encode_plugin_message_string("MC|ItemName", "Excalibur");
+    const auto c17n_peek = peek_packet_frame(c17_name.data(), c17_name.size());
+    ByteReader c17n_r(c17_name.data() + c17n_peek.header_bytes, c17n_peek.body_bytes);
+    expect_true(c17n_r.read_varint().value == 0x17, "C17 name id");
+    expect_true(c17n_r.read_string().value == "MC|ItemName", "C17 name channel");
+    expect_true(c17n_r.read_string().value == "Excalibur", "C17 name payload");
+    expect_true(c17n_r.at_end(), "C17 name end");
 }
 
 void test_client_settings_movement() {

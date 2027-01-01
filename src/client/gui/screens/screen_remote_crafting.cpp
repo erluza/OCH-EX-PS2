@@ -1,14 +1,18 @@
 #include "client/achievements.h"
+#include "render/render_manager.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
 
 #include "client/gui/screens/abstract_container_screen.h"
+#include "client/gui/hud.h"
+#include "client/gui/screens/menu.h"
 #if defined(PLATFORM_3DS)
 #include "client/gui/screens/ctr_panel.h"
 #endif
 #include "client/player/player.h"
+#include "net/client_sync.h"
 #include "platform/audio/sound.h"
 #include "world/level/level.h"
 #include "world/entity/local_player.h"
@@ -100,6 +104,17 @@ static int s_remote_slot_count = 0;
 static const char* s_title = "Container";
 static int s_props[16];
 static int s_prop_count = 0;
+static char s_anvil_name[96] = "";
+
+// Generic remote special-control geometry (panel-relative coordinates).
+static const float kAnvilNameX = 12.0f, kAnvilNameY = 25.0f;
+static const float kAnvilNameW = 196.0f, kAnvilNameH = 12.0f;
+static const float kEnchantX = 12.0f, kEnchantY = 98.0f;
+static const float kEnchantW = 196.0f, kEnchantH = 10.0f, kEnchantGap = 2.0f;
+
+static bool pointInRect(float x, float y, float rx, float ry, float rw, float rh) {
+    return x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+}
 
 static const LayoutDef* layoutFor(RemoteKind k) {
     static const LayoutDef craft { 10, 4, 220.0f, 245.0f, kCraft };
@@ -160,17 +175,84 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
     }
     void writeOwn(int) {}
 
+    void clickPanel(float x, float y, int button, bool quick) override {
+        (void)quick;
+        if (button != 0) return;
+        const float lx = x - px0, ly = y - py0;
+
+        if (s_kind == RK_ANVIL &&
+            pointInRect(lx, ly, kAnvilNameX, kAnvilNameY, kAnvilNameW, kAnvilNameH)) {
+            startOsk(OSK_TARGET_ANVIL, "Rename Item", s_anvil_name, ItemInstance::MAX_NAME);
+            return;
+        }
+
+        if (s_kind == RK_ENCHANT) {
+            for (int i = 0; i < 3; ++i) {
+                const float ry = kEnchantY + i * (kEnchantH + kEnchantGap);
+                if (pointInRect(lx, ly, kEnchantX, ry, kEnchantW, kEnchantH)) {
+                    if (i < s_prop_count && s_props[i] > 0) {
+                        och::net::RemoteClient::instance().send_enchant_item(
+                            s_remote_window_id, static_cast<std::uint8_t>(i));
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    bool extraInput(unsigned int pressed) override {
+        // The name field is not an inventory slot; give console controllers a
+        // direct shortcut to the same OSK used by mouse/touch clicks.
+        if (s_kind == RK_ANVIL && (pressed & BTN_LTRIGGER)) {
+            startOsk(OSK_TARGET_ANVIL, "Rename Item", s_anvil_name, ItemInstance::MAX_NAME);
+            return true;
+        }
+        return false;
+    }
+
+    int extraHints(ButtonHint* h) override {
+        if (s_kind == RK_ANVIL) {
+            h[0] = ButtonHint{ BTN_ICON_L, BTN_LTRIGGER, "Rename" };
+            return 1;
+        }
+        return 0;
+    }
+
     void drawUnder(MenuState& s) {
         drawTitle(s, s_title);
         drawGridLabel(s, def->ngrids - 2, "Inventory");
-        if (s_kind == RK_ANVIL && s_prop_count > 0 && s_props[0] > 0) {
-            char buf[64]; std::snprintf(buf, sizeof(buf), "Cost: %d", s_props[0]);
-            drawGridLabel(s, 0, buf);
-        } else if (s_kind == RK_ENCHANT && s_prop_count >= 3) {
-            char buf[96]; std::snprintf(buf, sizeof(buf), "Lv: %d %d %d", s_props[0], s_props[1], s_props[2]);
-            drawGridLabel(s, 0, buf);
+
+        if (s_kind == RK_ANVIL) {
+            const float nx = floorf(px0 + kAnvilNameX);
+            const float ny = floorf(py0 + kAnvilNameY);
+            guiFill(nx - 1.0f, ny - 1.0f, kAnvilNameW + 2.0f, kAnvilNameH + 2.0f, 0xFF323232u);
+            guiFill(nx, ny, kAnvilNameW, kAnvilNameH, 0xFF646464u);
+            const char* shown = s_anvil_name[0] ? s_anvil_name : "Select to rename";
+            fontDrawTextClipped(&s.font, nx + 4.0f, ny + 2.0f, shown,
+                                s_anvil_name[0] ? 0xFFFFFFFFu : 0xFFB0B0B0u,
+                                1.0f, kAnvilNameW - 8.0f);
+            if (s_prop_count > 0 && s_props[0] > 0) {
+                char buf[64];
+                std::snprintf(buf, sizeof(buf), "Cost: %d", s_props[0]);
+                lceDrawLabel(s, kAnvilNameX, kAnvilNameY + kAnvilNameH + 2.0f,
+                             kAnvilNameW, 8.0f, buf, LCE_ALIGN_RIGHT);
+            }
+        } else if (s_kind == RK_ENCHANT) {
+            for (int i = 0; i < 3; ++i) {
+                const float ry = kEnchantY + i * (kEnchantH + kEnchantGap);
+                const bool available = i < s_prop_count && s_props[i] > 0;
+                guiFill(px0 + kEnchantX, py0 + ry, kEnchantW, kEnchantH,
+                        available ? 0xFFC6C6C6u : 0xFF8A8A8Au);
+                char buf[96];
+                const int level = i < s_prop_count ? s_props[i] : 0;
+                std::snprintf(buf, sizeof(buf), "Enchant option %d    Level %d", i + 1, level);
+                fontDrawTextClipped(&s.font, px0 + kEnchantX + 4.0f, py0 + ry + 1.0f, buf,
+                                    available ? 0xFF202020u : 0xFF505050u,
+                                    1.0f, kEnchantW - 8.0f);
+            }
         } else if (s_kind == RK_BEACON && s_prop_count >= 1) {
-            char buf[64]; std::snprintf(buf, sizeof(buf), "Power: %d", s_props[0]);
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Power: %d", s_props[0]);
             drawGridLabel(s, 0, buf);
         }
     }
@@ -213,6 +295,7 @@ static void openKind(RemoteKind k, unsigned char windowId, const char* title) {
     for (int i = 0; i < 64; ++i) s_remote_slots[i].setNull();
     for (int i = 0; i < 16; ++i) s_props[i] = 0;
     s_prop_count = 0;
+    s_anvil_name[0] = '\0';
     screenFor(k).openAsBlockScreen();
     g_remoteSimpleContainerOpen = true;
 }
@@ -264,4 +347,14 @@ void lceRemoteSimpleSetProperty(int property, int value) {
     if (!s_remote || property < 0 || property >= 16) return;
     s_props[property] = value;
     if (property + 1 > s_prop_count) s_prop_count = property + 1;
+}
+
+bool lceRemoteAnvilIsOpen() {
+    return s_remote && g_remoteSimpleContainerOpen && s_kind == RK_ANVIL;
+}
+
+void lceRemoteAnvilSetName(const char* utf8) {
+    if (!lceRemoteAnvilIsOpen() || !utf8) return;
+    std::snprintf(s_anvil_name, sizeof(s_anvil_name), "%s", utf8);
+    och::net::RemoteClient::instance().send_anvil_item_name(s_anvil_name);
 }

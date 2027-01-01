@@ -503,6 +503,28 @@ std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt) {
     return frame_packet(static_cast<std::int32_t>(ServerboundId::play_click_window), w);
 }
 
+std::vector<std::uint8_t> encode_enchant_item(std::uint8_t window_id, std::uint8_t option) {
+    ByteWriter w(4U);
+    w.write_u8(window_id);
+    w.write_u8(option);
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_enchant_item), w);
+}
+
+std::vector<std::uint8_t> encode_custom_payload(std::string_view channel,
+                                                const std::vector<std::uint8_t>& data) {
+    ByteWriter w(channel.size() + data.size() + 8U);
+    w.write_string(channel);
+    if (!data.empty()) w.write_bytes(data.data(), data.size());
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_custom_payload), w);
+}
+
+std::vector<std::uint8_t> encode_plugin_message_string(std::string_view channel,
+                                                        std::string_view value) {
+    ByteWriter payload(64U);
+    payload.write_string(value);
+    return encode_custom_payload(channel, payload.buffer());
+}
+
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data) {
     ByteWriter w(16U);
     w.write_varint(entity_id);

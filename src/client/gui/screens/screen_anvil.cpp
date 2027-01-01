@@ -6,9 +6,11 @@
 #include <cstdio>
 
 #include "client/gui/screens/abstract_container_screen.h"
+#include "client/gui/screens/screen.h"
 #if defined(PLATFORM_3DS)
 #include "client/gui/screens/ctr_panel.h"
 #endif
+#include "client/player/player.h"
 #include "client/gui/hud.h"
 #include "client/gui/strings.h"
 #include "client/gamemode/gamemode.h"
@@ -105,6 +107,17 @@ static void updateItemName() {
 }
 
 void anvilOskDone(const unsigned short* text) {
+    // The remote generic anvil owns its UI and sends MC|ItemName itself; do not
+    // feed the text into the local RepairMenu state.
+    if (g_remoteWorld && lceRemoteAnvilIsOpen()) {
+        char utf8[ItemInstance::MAX_NAME * 3 + 1];
+        ItemInstance named;
+        named.setHoverName(text);
+        named.getCustomNameUtf8(utf8, sizeof(utf8));
+        lceRemoteAnvilSetName(utf8);
+        return;
+    }
+
     int i = 0;
     for (; i < ItemInstance::MAX_NAME && text[i]; i++) s_editText[i] = s_itemName[i] = text[i];
     s_editText[i] = s_itemName[i] = 0;
