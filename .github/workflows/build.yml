@@ -427,6 +427,7 @@ jobs:
       image: ubuntu:20.04
     steps:
       - name: Install cross toolchain and arm64 libraries
+        shell: bash
         run: |
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
@@ -489,6 +490,7 @@ jobs:
         run: bash packaging/package-portmaster-r36s.sh
 
       - name: Verify zip structure
+        shell: bash
         run: |
           set -euo pipefail
           zip="dist/OCH-EX-PS2-portmaster-r36s.zip"
