@@ -105,6 +105,22 @@ public:
     PosixTcpTransport() = default;
     ~PosixTcpTransport() override { disconnect(); }
 
+    // Wraps an fd returned by accept() on the host listener: switches it to
+    // non-blocking (the same mode connect() leaves) and disables Nagle.
+    void adopt_accepted_fd(int fd) {
+        if (fd_ >= 0 && fd_ != fd) ::close(fd_);
+        fd_ = fd;
+#if defined(PLATFORM_PS2)
+        unsigned long nb = 1;
+        (void)lwip_ioctl(fd_, static_cast<long>(FIONBIO), &nb);
+#else
+        const int fl = ::fcntl(fd_, F_GETFL, 0);
+        if (fl >= 0) (void)::fcntl(fd_, F_SETFL, fl | O_NONBLOCK);
+#endif
+        const int one = 1;
+        (void)::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    }
+
     NetStatus connect(std::string_view host, std::uint16_t port) override {
         disconnect();
 
@@ -256,6 +272,14 @@ private:
 
 std::unique_ptr<ITransport> create_default_transport() {
     return std::make_unique<PosixTcpTransport>();
+}
+
+// Defined in this TU so it can construct the file-local PosixTcpTransport.
+std::unique_ptr<ITransport> adopt_socket_fd(int fd) {
+    if (fd < 0) return nullptr;
+    auto t = std::make_unique<PosixTcpTransport>();
+    t->adopt_accepted_fd(fd);
+    return t;
 }
 
 }  // namespace och::net

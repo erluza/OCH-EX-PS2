@@ -86,6 +86,7 @@ GAME_SRCS = \
 	src/net/master_relay_transport.cpp \
 	src/net/master_directory.cpp \
 	src/net/master_settings.cpp \
+	src/server/integrated_server.cpp \
 	src/util/prof.cpp \
 	src/util/sleep_trace.cpp \
 	src/util/fast_memcpy.cpp \

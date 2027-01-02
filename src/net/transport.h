@@ -51,6 +51,12 @@ public:
 // Returns a POSIX TCP transport on PC/Android, or NullTransport on targets without a socket backend yet.
 std::unique_ptr<ITransport> create_default_transport();
 
+// Host-side helper: wraps an already-accept()ed POSIX socket fd as a
+// non-blocking ITransport owned by the caller. Used by the integrated host's
+// TCP acceptor (PC first). Returns nullptr (and closes fd) on unsupported
+// backends. Declared for all configs; only the POSIX TU provides it.
+std::unique_ptr<ITransport> adopt_socket_fd(int fd);
+
 }  // namespace och::net
 
 #endif  // OCH_EX_NET_TRANSPORT_H
