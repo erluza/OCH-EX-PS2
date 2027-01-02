@@ -70,3 +70,11 @@ void systemNickname(char* out, int cap) {
     out[0] = '\0';
     sceUtilityGetSystemParamString(PSP_SYSTEMPARAM_ID_STRING_NICKNAME, out, cap);
 }
+
+// The common multiplayer server screen reads/writes the profile name on
+// every platform; PSP was the only backend without the storage (the pad
+// and 3DS dialog backends define it, dialog_psp did not).
+char g_playerName[PLAYER_NAME_MAX + 1] = "Player";
+void playerNameSet(const char* name) {
+    normalizePlayerName(g_playerName, sizeof(g_playerName), name);
+}

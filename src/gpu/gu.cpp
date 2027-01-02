@@ -97,8 +97,13 @@ unsigned int g_listBadFinishSite = 0;
 int          g_listBadFinishRet  = 0;
 
 extern "C" {
-    extern unsigned int gu_curr_context;
-    extern unsigned int gu_list;
+    // Current PSPSDK libpspgu no longer exports gu_curr_context/gu_list
+    // (only ge_edram_address remains). Weak definitions let the stomp
+    // watch link against both SDK generations: an SDK that still
+    // provides the real globals overrides these (watch stays live),
+    // otherwise the watch observes inert storage and never fires.
+    __attribute__((weak)) unsigned int gu_curr_context;
+    __attribute__((weak)) unsigned int gu_list;
     extern unsigned int ge_edram_address;
 }
 static unsigned int s_guListSnap  = 0;
