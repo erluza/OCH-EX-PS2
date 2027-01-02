@@ -1,11 +1,13 @@
 #include "net/client_sync.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
 
 #include "net/block_interact.h"
+#include "net/block_remap.h"
 #include "net/chunk_writer.h"
 #include "platform/dialog.h"
 #include "platform/time.h"
@@ -22,13 +24,30 @@
 #include "world/entity/animal/wolf.h"
 #include "world/entity/animal/ozelot.h"
 #include "world/entity/animal/mushroom_cow.h"
+#include "world/entity/animal/squid.h"
+#include "world/entity/animal/snow_man.h"
+#include "world/entity/animal/villager_golem.h"
 #include "world/entity/monster/zombie.h"
 #include "world/entity/monster/skeleton.h"
 #include "world/entity/monster/creeper.h"
 #include "world/entity/monster/spider.h"
 #include "world/entity/monster/enderman.h"
 #include "world/entity/monster/slime.h"
+#include "world/entity/monster/pig_zombie.h"
+#include "world/entity/monster/witch.h"
+#include "world/entity/monster/silverfish.h"
+#include "world/entity/monster/lava_slime.h"
+#include "world/entity/monster/blaze.h"
+#include "world/entity/monster/ghast.h"
 #include "world/entity/npc/villager.h"
+#include "world/entity/entity_types.h"
+#include "world/entity/arrow.h"
+#include "world/entity/throwable.h"
+#include "world/entity/fireball.h"
+#include "world/entity/primed_tnt.h"
+#include "world/entity/falling_tile.h"
+#include "world/entity/item_entity.h"
+#include "world/entity/experience_orb.h"
 
 extern bool g_worldBuilt;
 
@@ -52,8 +71,10 @@ void parse_connect_env(const char* value, std::string* host, std::uint16_t* port
         const std::size_t close = v.find(']');
         if (close != std::string::npos) {
             *host = v.substr(1, close - 1);
-            if (close + 1 < v.size() && v[close + 1] == ':')
-                *port = static_cast<std::uint16_t>(std::atoi(v.c_str() + close + 2));
+            if (close + 1 < v.size() && v[close + 1] == ':') {
+                const int p = std::atoi(v.c_str() + close + 2);
+                if (p > 0 && p < 65536) *port = static_cast<std::uint16_t>(p);
+            }
             return;
         }
     }
@@ -91,6 +112,17 @@ std::string resolve_login_username(const RemoteClientConfig& config) {
     normalizePlayerName(clean, sizeof(clean), g_playerName);
     if (clean[0] != '\0') return std::string(clean);
     return std::string("OCHPlayer");
+}
+
+// Wire slot -> engine item. Block items share the block-id space, so ids
+// below 256 go through the same Java->engine remap as chunk block states
+// (the four swapped slab/rail ids would otherwise render as each other).
+ItemInstance remoteSlotToItem(const proto47::SlotData& s) {
+    if (s.block_id < 0 || s.count == 0) return ItemInstance();
+    int id = s.block_id;
+    if (id < 256) id = block_java18_to_och(static_cast<std::uint8_t>(id));
+    return ItemInstance(static_cast<short>(id), static_cast<short>(s.count),
+                        static_cast<short>(s.damage));
 }
 
 }  // namespace
@@ -145,16 +177,27 @@ void RemoteClient::configure(const RemoteClientConfig& config) {
     abilities_dirty_ = false;
     pending_window_items_ = proto47::WindowItemsPacket{};
     window_items_dirty_ = false;
+    pending_trade_list_ = proto47::TradeListPacket{};
+    trade_list_dirty_ = false;
+    transaction_reject_dirty_ = false;
+    transaction_reject_window_ = 0;
     slot_queue_.clear();
     pending_held_slot_ = 0;
     held_slot_dirty_ = false;
     pending_game_state_ = proto47::ChangeGameStatePacket{};
     game_state_dirty_ = false;
+    open_window_dirty_ = false;
+    close_window_dirty_ = false;
+    pending_close_window_id_ = 0;
+    pending_open_window_ = proto47::OpenWindowPacket{};
+    window_property_queue_.clear();
     clear_remote_entities();
     remote_player_names_.clear();
     active_window_id_ = 0;
     active_window_slots_ = 0;
-    next_action_id_ = 1;
+    active_window_type_.clear();
+    active_window_title_.clear();
+    for (int i = 0; i < 256; ++i) next_action_id_[i] = 1;
 }
 
 bool RemoteClient::take_enter_request() {
@@ -180,14 +223,25 @@ void RemoteClient::shutdown() {
     xp_dirty_ = false;
     abilities_dirty_ = false;
     window_items_dirty_ = false;
+    pending_trade_list_ = proto47::TradeListPacket{};
+    trade_list_dirty_ = false;
+    transaction_reject_dirty_ = false;
+    transaction_reject_window_ = 0;
     slot_queue_.clear();
     held_slot_dirty_ = false;
     pending_held_slot_ = 0;
+    open_window_dirty_ = false;
+    close_window_dirty_ = false;
+    pending_close_window_id_ = 0;
+    pending_open_window_ = proto47::OpenWindowPacket{};
+    window_property_queue_.clear();
     clear_remote_entities();
     remote_player_names_.clear();
     active_window_id_ = 0;
     active_window_slots_ = 0;
-    next_action_id_ = 1;
+    active_window_type_.clear();
+    active_window_title_.clear();
+    for (int i = 0; i < 256; ++i) next_action_id_[i] = 1;
     stats_ = RemoteClientStats{};
 }
 
@@ -236,6 +290,8 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
                     stats_.last_error = session_.last_error();
                 }
             }
+            // Identify as a vanilla-compatible client.
+            send_plugin_message_string("MC|Brand", "vanilla");
             break;
 
         case proto47::SessionEventKind::chat:
@@ -262,6 +318,29 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             pending_abilities_ = ev.abilities; abilities_dirty_ = true; break;
         case proto47::SessionEventKind::window_items:
             pending_window_items_ = ev.windowItems; window_items_dirty_ = true; break;
+        case proto47::SessionEventKind::window_property:
+            if (window_property_queue_.size() < 256) window_property_queue_.push_back(ev.windowProperty);
+            break;
+        case proto47::SessionEventKind::confirm_transaction: {
+            const proto47::ConfirmTransactionPacket& ct = ev.confirmTransaction;
+            // Vanilla 1.8 only apologises for a rejected transaction when the
+            // window still exists (0 is the player inventory container). The
+            // C0F must carry accepted=true, not the server's false verdict.
+            if (!ct.accepted && (ct.window_id == 0 || ct.window_id == active_window_id_)) {
+                send_confirm_transaction(ct.window_id, ct.action_id, true);
+                ++stats_.transaction_rejections;
+                transaction_reject_dirty_ = true;
+                transaction_reject_window_ = ct.window_id;
+            }
+            break;
+        }
+        case proto47::SessionEventKind::custom_payload:
+            if (ev.customPayload.channel == "MC|TrList") {
+                ByteReader r(ev.customPayload.data.data(), ev.customPayload.data.size());
+                const auto tl = proto47::decode_trade_list(r);
+                if (tl.ok()) { pending_trade_list_ = tl.value; trade_list_dirty_ = true; }
+            }
+            break;
         case proto47::SessionEventKind::set_slot:
             slot_queue_.push_back(ev.slot); break;
         case proto47::SessionEventKind::held_item_change:
@@ -294,8 +373,16 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             handle_entity_look_rel_move(ev.entityLookRelMove); break;
         case proto47::SessionEventKind::entity_head_look:
             handle_entity_head_look(ev.entityHeadLook); break;
+        case proto47::SessionEventKind::entity_on_ground: {
+            auto it = remote_entities_.find(ev.entityRelMove.entity_id);
+            if (it != remote_entities_.end() && it->second)
+                it->second->onGround = ev.entityRelMove.on_ground;
+            break;
+        }
         case proto47::SessionEventKind::entity_status:
             handle_entity_status(ev.entityStatus); break;
+        case proto47::SessionEventKind::entity_metadata:
+            handle_entity_metadata(ev.entityMetadata); break;
         case proto47::SessionEventKind::destroy_entities:
             handle_destroy_entities(ev.destroyEntities); break;
         case proto47::SessionEventKind::player_list_item:
@@ -303,11 +390,20 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
         case proto47::SessionEventKind::open_window:
             active_window_id_ = ev.openWindow.window_id;
             active_window_slots_ = ev.openWindow.slot_count;
+            active_window_type_ = ev.openWindow.type;
+            active_window_title_ = ev.openWindow.title;
+            next_action_id_[active_window_id_] = 1;
+            pending_open_window_ = ev.openWindow;
+            open_window_dirty_ = true;
             break;
         case proto47::SessionEventKind::close_window:
+            pending_close_window_id_ = ev.closeWindow.window_id;
+            close_window_dirty_ = true;
             if (ev.closeWindow.window_id == active_window_id_) {
                 active_window_id_ = 0;
                 active_window_slots_ = 0;
+                active_window_type_.clear();
+                active_window_title_.clear();
             }
             break;
         case proto47::SessionEventKind::change_game_state:
@@ -364,8 +460,20 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             if (world != nullptr) {
                 for (std::size_t i = 0; i < ev.multiBlock.records.size(); ++i) {
                     const auto& rec = ev.multiBlock.records[i];
-                    const int x = (ev.multiBlock.chunk_x * 16) + ((rec.xz >> 4) & 0x0F);
-                    const int z = (ev.multiBlock.chunk_z * 16) + (rec.xz & 0x0F);
+                    // chunk_x/z are raw server VarInts: widen before the
+                    // multiply (signed overflow is UB) and drop records
+                    // outside the vanilla ±30M block border.
+                    const long long wx = static_cast<long long>(ev.multiBlock.chunk_x) * 16 +
+                                         ((rec.xz >> 4) & 0x0F);
+                    const long long wz = static_cast<long long>(ev.multiBlock.chunk_z) * 16 +
+                                         (rec.xz & 0x0F);
+                    if (wx < -30000000LL || wx > 30000000LL ||
+                        wz < -30000000LL || wz > 30000000LL) {
+                        ++stats_.block_changes_failed;
+                        continue;
+                    }
+                    const int x = static_cast<int>(wx);
+                    const int z = static_cast<int>(wz);
                     const int y = rec.y;
                     const ChunkWriteStatus st = chunk_writer_apply_block_change(world, x, y, z, rec.block_state_id);
                     if (st == ChunkWriteStatus::ok) ++stats_.block_changes;
@@ -424,6 +532,20 @@ void RemoteClient::frame(World* world) {
     const proto47::SessionStatus st = session_.poll();
     (void)st;
 
+    // The engine may have deleted remote copies itself (despawn/death sweep
+    // in tickEntities). Drop those map entries by pointer identity against
+    // the live entity list only -- never dereference a suspect pointer.
+    if (g_worldBuilt && !remote_entities_.empty()) {
+        for (auto it = remote_entities_.begin(); it != remote_entities_.end();) {
+            bool alive = false;
+            for (::Entity* live : g_level.entities) {
+                if (live == it->second) { alive = true; break; }
+            }
+            if (!alive) it = remote_entities_.erase(it);
+            else ++it;
+        }
+    }
+
     proto47::SessionEvent ev;
     while (session_.pop_event(ev)) handle_event(world, ev);
 
@@ -458,9 +580,17 @@ bool RemoteClient::consume_teleport(const MotionPose& current_pose,
     teleport_dirty_ = false;
 
     const proto47::PlayerPosLookPacket raw = pending_teleport_;
-    const MotionPose target =
+    MotionPose target =
         resolve_teleport(raw.x, raw.y, raw.z, raw.yaw, raw.pitch, raw.flags,
                          current_pose);
+    // Java float->double serialization can produce values like
+    // 3.9999998807907104 for an integer block edge; round to the nearest
+    // integer when extremely close so the player doesn't spawn inside the
+    // support block and fail collision/ground checks.
+    {
+        const double ry = std::floor(target.y + 0.5);
+        if (std::fabs(target.y - ry) < 0.001) target.y = ry;
+    }
     if (snap != nullptr) *snap = target;
 
     // Confirm the teleport with the resolved ABSOLUTE protocol values. Pitch
@@ -578,11 +708,57 @@ void RemoteClient::send_click_window(std::uint8_t window_id, std::int16_t slot,
     pkt.window_id = window_id;
     pkt.slot = slot;
     pkt.button = button;
-    pkt.action_id = next_action_id_++;
+    std::uint16_t& action_id = next_action_id_[window_id];
+    if (action_id == 0) action_id = 1;
+    pkt.action_id = static_cast<std::int16_t>(action_id);
+    ++action_id;  // unsigned wrap is well defined and matches the short counter
     pkt.mode = mode;
     pkt.clicked = clicked;
     if (session_.send_framed(proto47::encode_click_window(pkt)) != proto47::SessionStatus::ok)
         stats_.last_error = session_.last_error();
+}
+
+void RemoteClient::send_enchant_item(std::uint8_t window_id, std::uint8_t option) {
+    if (!started_ || stopped_ || !stats_.joined) return;
+    if (option > 2) return;
+    if (session_.send_framed(proto47::encode_enchant_item(window_id, option)) !=
+        proto47::SessionStatus::ok) {
+        stats_.last_error = session_.last_error();
+    }
+}
+
+void RemoteClient::send_plugin_message_string(std::string_view channel,
+                                              std::string_view value) {
+    if (!started_ || stopped_ || !stats_.joined || channel.empty()) return;
+    if (session_.send_framed(proto47::encode_plugin_message_string(channel, value)) !=
+        proto47::SessionStatus::ok) {
+        stats_.last_error = session_.last_error();
+    }
+}
+
+void RemoteClient::send_anvil_item_name(std::string_view name) {
+    // Protocol 47 has no dedicated Name Item packet; the anvil screen sends
+    // MC|ItemName as a string plugin message on every edit/confirmation.
+    send_plugin_message_string("MC|ItemName", name);
+}
+
+void RemoteClient::send_beacon_effects(std::int32_t primary,
+                                       std::int32_t secondary) {
+    // 1.8 beacon selection uses the MC|Beacon plugin channel with two ints.
+    if (!started_ || stopped_ || !stats_.joined) return;
+    if (session_.send_framed(proto47::encode_plugin_message_two_ints("MC|Beacon", primary, secondary)) !=
+        proto47::SessionStatus::ok) {
+        stats_.last_error = session_.last_error();
+    }
+}
+
+void RemoteClient::send_select_trade(std::int32_t trade_index) {
+    // 1.8 villager trade selection uses the MC|TrSel plugin channel.
+    if (!started_ || stopped_ || !stats_.joined || trade_index < 0) return;
+    if (session_.send_framed(proto47::encode_plugin_message_int("MC|TrSel", trade_index)) !=
+        proto47::SessionStatus::ok) {
+        stats_.last_error = session_.last_error();
+    }
 }
 
 void RemoteClient::send_entity_action(std::int32_t action, std::int32_t aux_data) {
@@ -611,6 +787,13 @@ bool RemoteClient::take_respawn() {
     return pending;
 }
 
+bool RemoteClient::take_transaction_reject(std::uint8_t* window_id) {
+    if (!transaction_reject_dirty_) return false;
+    transaction_reject_dirty_ = false;
+    if (window_id) *window_id = transaction_reject_window_;
+    return true;
+}
+
 bool RemoteClient::take_time(proto47::TimeUpdatePacket* out) {
     if (!time_dirty_) return false;
     time_dirty_ = false;
@@ -635,6 +818,12 @@ bool RemoteClient::take_window_items(proto47::WindowItemsPacket* out) {
     if (out) *out = std::move(pending_window_items_);
     return true;
 }
+bool RemoteClient::take_trade_list(proto47::TradeListPacket* out) {
+    if (!trade_list_dirty_) return false;
+    trade_list_dirty_ = false;
+    if (out) *out = std::move(pending_trade_list_);
+    return true;
+}
 bool RemoteClient::pop_set_slot(proto47::SetSlotPacket* out) {
     if (slot_queue_.empty()) return false;
     if (out) *out = std::move(slot_queue_.front());
@@ -656,18 +845,98 @@ bool RemoteClient::take_game_state(proto47::ChangeGameStatePacket* out) {
     return true;
 }
 
+bool RemoteClient::take_open_window(proto47::OpenWindowPacket* out) {
+    if (!open_window_dirty_) return false;
+    open_window_dirty_ = false;
+    if (out) *out = pending_open_window_;
+    return true;
+}
+
+bool RemoteClient::take_close_window(std::uint8_t* window_id) {
+    if (!close_window_dirty_) return false;
+    close_window_dirty_ = false;
+    if (window_id) *window_id = pending_close_window_id_;
+    return true;
+}
+
+bool RemoteClient::pop_window_property(proto47::WindowPropertyPacket* out) {
+    if (window_property_queue_.empty()) return false;
+    if (out) *out = window_property_queue_.front();
+    window_property_queue_.erase(window_property_queue_.begin());
+    return true;
+}
+
 void RemoteClient::clear_remote_entities() {
     for (auto& kv : remote_entities_) {
         ::Entity* e = kv.second;
         if (!e) continue;
+        // removeEntityNow() already unlinks AND deletes the entity; an
+        // additional delete here would be a double free.
         if (g_worldBuilt) g_level.removeEntityNow(e);
-        delete e;
+        else delete e;
     }
     remote_entities_.clear();
 }
 
-void RemoteClient::handle_spawn_object(World* /*world*/, const proto47::SpawnObjectPacket& /*pkt*/) {
-    // Object type mapping (items/projectiles/vehicles) not implemented yet.
+void RemoteClient::handle_spawn_object(World* world, const proto47::SpawnObjectPacket& pkt) {
+    if (!world || !g_worldBuilt) return;
+    auto dup = remote_entities_.find(pkt.entity_id);
+    if (dup != remote_entities_.end() && dup->second) {
+        dup->second->setPos(static_cast<float>(pkt.x),
+                            static_cast<float>(pkt.y + dup->second->heightOffset),
+                            static_cast<float>(pkt.z));
+        return;
+    }
+
+    // Types whose state is fully described by this packet (position +
+    // optional velocity), plus item/XP-orbs whose stack/value arrives in
+    // the Entity Metadata packet the server sends right after spawning.
+    // Item-frame orientation and armor-stand pose are metadata-only too
+    // but have no simple engine counterpart here, so 19/30 stay unspawned.
+    ::Entity* e = nullptr;
+    switch (pkt.type) {
+        case 1: e = new ItemEntity(&g_level); break;
+        case 2: e = new ExperienceOrb(&g_level); break;
+        case 10: e = new Arrow(&g_level); break;
+        case 11: e = new Throwable(&g_level, EntityTypes::IdSnowball); break;
+        case 12: e = new Throwable(&g_level, EntityTypes::IdThrownEgg); break;
+        case 13: e = new Fireball(&g_level); break;
+        case 14: e = new SmallFireball(&g_level); break;
+        case 15: e = new Throwable(&g_level, EntityTypes::IdThrownEnderpearl); break;
+        case 17: e = new Throwable(&g_level, EntityTypes::IdThrownPotion); break;
+        case 18: e = new Throwable(&g_level, EntityTypes::IdThrownExpBottle); break;
+        case 21: e = new PrimedTnt(&g_level); break;
+        case 22: e = new FallingTile(&g_level, static_cast<float>(pkt.x),
+                                     static_cast<float>(pkt.y), static_cast<float>(pkt.z),
+                                     pkt.data, 0); break;
+        default: break;
+    }
+    if (!e) return;
+
+    if (pkt.type != 22) {  // FallingTile's ctor already placed it at block pos
+        e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset),
+                  static_cast<float>(pkt.z));
+    }
+    const float yaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+    const float pitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+    e->yRot = e->yRotO = yaw;
+    e->xRot = e->xRotO = pitch;
+    if (pkt.data != 0) {
+        e->lerpMotion(static_cast<float>(pkt.vel_x) / 8000.0f,
+                      static_cast<float>(pkt.vel_y) / 8000.0f,
+                      static_cast<float>(pkt.vel_z) / 8000.0f);
+    }
+    g_level.addEntity(e);
+    // addEntity may have consumed the entity instead of listing it
+    // (drops::take merges ItemEntity drops under pool pressure and
+    // deletes them). Only track entities that are actually live;
+    // pointer-identity scan only, never dereference `e` here.
+    for (::Entity* live : g_level.entities) {
+        if (live == e) {
+            remote_entities_[pkt.entity_id] = e;
+            break;
+        }
+    }
 }
 
 void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt) {
@@ -677,6 +946,10 @@ void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerP
     if (it != remote_entities_.end() && it->second) {
         ::Entity* e = it->second;
         e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
+        const float dyaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+        const float dpitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+        e->yRot = e->yRotO = dyaw;
+        e->xRot = e->xRotO = dpitch;
         return;
     }
     Player* p = new Player(&g_level);
@@ -690,7 +963,7 @@ void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerP
 
 void RemoteClient::handle_animation(const proto47::AnimationPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
-    if (it == remote_entities_.end() || !it->second) return;
+    if (it == remote_entities_.end() || !it->second || !it->second->isMob()) return;
     ::Mob* m = static_cast<::Mob*>(it->second);
     if (pkt.animation == 0) { // swing arm
         m->swinging = true;
@@ -700,7 +973,7 @@ void RemoteClient::handle_animation(const proto47::AnimationPacket& pkt) {
 
 void RemoteClient::handle_entity_equipment(const proto47::EntityEquipmentPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
-    if (it == remote_entities_.end() || !it->second) return;
+    if (it == remote_entities_.end() || !it->second || !it->second->isMob()) return;
     ::Mob* m = static_cast<::Mob*>(it->second);
     if (pkt.slot < 0 || pkt.slot > 4) return;
     if (pkt.item.block_id < 0 || pkt.item.count == 0) {
@@ -714,24 +987,43 @@ void RemoteClient::handle_entity_equipment(const proto47::EntityEquipmentPacket&
 
 void RemoteClient::handle_spawn_mob(World* world, const proto47::SpawnMobPacket& pkt) {
     if (!world || !g_worldBuilt) return;
-    if (remote_entities_.find(pkt.entity_id) != remote_entities_.end()) return;
+    if (auto dup = remote_entities_.find(pkt.entity_id);
+        dup != remote_entities_.end() && dup->second) {
+        ::Entity* e = dup->second;  // re-spawn of a known id: refresh pose
+        e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
+        const float dyaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+        const float dpitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+        e->yRot = e->yRotO = dyaw;
+        e->xRot = e->xRotO = dpitch;
+        return;
+    }
 
     ::Mob* m = nullptr;
     switch (pkt.type) {
+        case 53: m = new Zombie(&g_level); break;  // Giant: zombie-class fallback
         case 50: m = new Creeper(&g_level); break;
         case 51: m = new Skeleton(&g_level); break;
         case 52: m = new Spider(&g_level); break;
         case 54: m = new Zombie(&g_level); break;
         case 55: m = new Slime(&g_level); break;
+        case 56: m = new Ghast(&g_level); break;
+        case 57: m = new PigZombie(&g_level); break;
         case 58: m = new Enderman(&g_level); break;
+        case 59: m = new Spider(&g_level); break; // Cave spider fallback
+        case 60: m = new Silverfish(&g_level); break;
+        case 61: m = new Blaze(&g_level); break;
+        case 62: m = new LavaSlime(&g_level); break;
+        case 66: m = new Witch(&g_level); break;
         case 90: m = new Pig(&g_level); break;
         case 91: m = new Sheep(&g_level); break;
         case 92: m = new Cow(&g_level); break;
         case 93: m = new Chicken(&g_level); break;
-        case 94: break; // Squid not mapped
+        case 94: m = new Squid(&g_level); break;
         case 95: m = new Wolf(&g_level); break;
         case 96: m = new MushroomCow(&g_level); break;
+        case 97: m = new SnowMan(&g_level); break;
         case 98: m = new Ozelot(&g_level); break;
+        case 99: m = new VillagerGolem(&g_level); break;
         case 120: m = new Villager(&g_level); break;
         default: break;
     }
@@ -764,6 +1056,7 @@ void RemoteClient::handle_entity_teleport(const proto47::EntityTeleportPacket& p
     ::Entity* e = it->second;
     e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
     e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_rel_move(const proto47::EntityRelMovePacket& pkt) {
@@ -774,6 +1067,7 @@ void RemoteClient::handle_entity_rel_move(const proto47::EntityRelMovePacket& pk
     const double dy = static_cast<double>(pkt.dy) / 32.0;
     const double dz = static_cast<double>(pkt.dz) / 32.0;
     e->setPos(e->x + static_cast<float>(dx), e->y + static_cast<float>(dy), e->z + static_cast<float>(dz));
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_look(const proto47::EntityLookPacket& pkt) {
@@ -781,6 +1075,7 @@ void RemoteClient::handle_entity_look(const proto47::EntityLookPacket& pkt) {
     if (it == remote_entities_.end() || !it->second) return;
     ::Entity* e = it->second;
     e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_look_rel_move(const proto47::EntityLookRelMovePacket& pkt) {
@@ -792,20 +1087,65 @@ void RemoteClient::handle_entity_look_rel_move(const proto47::EntityLookRelMoveP
     const double dz = static_cast<double>(pkt.dz) / 32.0;
     e->setPos(e->x + static_cast<float>(dx), e->y + static_cast<float>(dy), e->z + static_cast<float>(dz));
     e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_head_look(const proto47::EntityHeadLookPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
     if (it == remote_entities_.end() || !it->second) return;
     ::Entity* e = it->second;
-    e->yRot = protoYawToDeg(pkt.yaw);
+    if (!e->isMob()) return;
+    // Head look turns the head only, not the body (yHeadRot is a Mob field).
+    static_cast<::Mob*>(e)->yHeadRot = protoYawToDeg(pkt.yaw);
+}
+
+void RemoteClient::handle_entity_metadata(const proto47::EntityMetadataPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    // The entity may have been deleted by the engine since it was mapped
+    // (drops::take on a just-spawned ItemEntity happens inside
+    // addEntity, before this packet is processed). Identity-check
+    // against the live list before dereferencing.
+    bool alive = false;
+    for (::Entity* live : g_level.entities) {
+        if (live == e) { alive = true; break; }
+    }
+    if (!alive) {
+        remote_entities_.erase(it);
+        return;
+    }
+
+    const int typeId = e->getEntityTypeId();
+    for (const proto47::MetadataEntry& entry : pkt.entries) {
+        // Index 0 is the shared Entity flags byte (1.8): bit0 burning,
+        // bit1 crouched, bit3 sprinting. Invisibility is a potion effect,
+        // not a flag, so it is intentionally not mapped here.
+        if (entry.index == 0 && entry.type == 0) {
+            const int flags = entry.int_value & 0xFF;
+            e->onFire = (flags & 0x01) ? 10000 : 0;
+            e->sneaking = (flags & 0x02) != 0;
+            continue;
+        }
+        // 1.8 DataWatcher layout: ItemEntity stack at index 10 (Slot),
+        // XPOrb value at index 7 (int).
+        if (typeId == EntityTypes::IdItemEntity &&
+            entry.index == 10 && entry.type == 5) {
+            static_cast<ItemEntity*>(e)->item = remoteSlotToItem(entry.slot_value);
+        } else if (typeId == EntityTypes::IdExperienceOrb &&
+                   entry.index == 7 && entry.type == 2) {
+            static_cast<ExperienceOrb*>(e)->setValue(entry.int_value);
+        }
+    }
 }
 
 void RemoteClient::handle_entity_status(const proto47::EntityStatusPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
     if (it == remote_entities_.end() || !it->second) return;
     ::Entity* e = it->second;
-    // We only store Player/Mob entities in remote_entities_.
+    // remote_entities_ also holds projectiles/objects now; the Mob-only
+    // fields below are only valid for Player/Mob entries.
+    if (!e->isMob()) return;
     ::Mob* m = static_cast<::Mob*>(e);
     if (pkt.status == 2) { // hurt
         m->hurtTime = 10;
@@ -834,8 +1174,9 @@ void RemoteClient::handle_destroy_entities(const proto47::DestroyEntitiesPacket&
         if (it == remote_entities_.end()) continue;
         ::Entity* e = it->second;
         if (e) {
+            // removeEntityNow() deletes the entity itself.
             if (g_worldBuilt) g_level.removeEntityNow(e);
-            delete e;
+            else delete e;
         }
         remote_entities_.erase(it);
     }
@@ -863,6 +1204,9 @@ bool remote_client_parse_target(const char* text, char* host_out, int host_cap,
     std::uint16_t port = 25565;
     parse_connect_env(text, &host, &port);
     if (host.empty()) return false;
+    // Never silently truncate: a cut host could connect to a different
+    // server than the user typed. Report it as malformed instead.
+    if (host.size() >= static_cast<std::size_t>(host_cap)) return false;
 
     std::strncpy(host_out, host.c_str(), static_cast<std::size_t>(host_cap - 1));
     host_out[host_cap - 1] = '\0';

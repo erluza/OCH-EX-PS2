@@ -46,6 +46,7 @@ extern "C" void* linearMemAlign(size_t bytes, size_t align);
 #include "client/gui/screens/lce/lce_theme.h"
 #include "client/gui/screens/menu.h"
 #include "client/gui/hud.h"
+#include "client/gui/screens/skin_page.h"
 #include "client/gui/screens/control_scheme.h"
 #include "client/gui/screens/screen.h"
 #include "client/gui/screens/panorama.h"
@@ -483,12 +484,46 @@ static void netApplyRemoteSlot(LocalPlayer* p, int windowId, int slotId,
                                  const och::net::proto47::SlotData& data,
                                  int containerSlots = 0) {
     if (!p) return;
+    // S2F uses signed bytes: window -1 + slot -1 is the cursor/carried stack.
+    if (windowId == -1 && slotId == -1) {
+        LceContainerScreen::setRemoteCarried(data.block_id, data.count, data.damage);
+        return;
+    }
     if (windowId != 0) {
-        // Map player-inventory tail of container windows into window-0 indices.
-        if (containerSlots <= 0) return;
-        if (slotId < containerSlots) return; // container-specific slot (not mapped)
-        slotId = 9 + (slotId - containerSlots); // container tail -> window0 9..44
-        windowId = 0;
+        const bool chestRemote = lceChestRemoteIsOpen() && windowId == (int)lceChestRemoteWindowId() && containerSlots > 0;
+        const bool furnaceRemote = lceFurnaceRemoteIsOpen() && windowId == (int)lceFurnaceRemoteWindowId() && containerSlots > 0;
+        const bool simpleRemote = lceRemoteSimpleAnyOpen() && windowId == (int)lceRemoteSimpleWindowId() && containerSlots > 0;
+        const bool brewRemote = lceBrewingRemoteIsOpen() && windowId == (int)lceBrewingRemoteWindowId() && containerSlots > 0;
+        if (chestRemote || furnaceRemote || simpleRemote || brewRemote) {
+            if (slotId >= 0 && slotId < containerSlots) {
+                const bool empty = (data.block_id < 0 || data.count == 0);
+                if (chestRemote) {
+                    if (empty) lceChestRemoteClearSlot(slotId);
+                    else lceChestRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
+                } else if (furnaceRemote) {
+                    if (empty) lceFurnaceRemoteClearSlot(slotId);
+                    else lceFurnaceRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
+                } else if (simpleRemote) {
+                    if (empty) lceRemoteSimpleClearSlot(slotId);
+                    else lceRemoteSimpleSetSlot(slotId, data.block_id, data.count, data.damage);
+                } else {
+                    if (empty) lceBrewingRemoteClearSlot(slotId);
+                    else lceBrewingRemoteSetSlot(slotId, data.block_id, data.count, data.damage);
+                }
+                return;
+            }
+            // fall through to map player-inventory tail into window 0
+        } else {
+            // Map player-inventory tail of container windows into window-0 indices.
+            if (containerSlots <= 0) return;
+            if (slotId < containerSlots) return; // container-specific slot (not mapped)
+        }
+        if (containerSlots > 0 && slotId >= containerSlots) {
+            slotId = 9 + (slotId - containerSlots); // container tail -> window0 9..44
+            windowId = 0;
+        } else {
+            return;
+        }
     }
     // 1.8 window 0: 36-44 hotbar, 9-35 main, 5-8 armor, 0-4 crafting.
     int engineSlot = -1;
@@ -513,6 +548,14 @@ static void netApplyRemoteWindowItems(LocalPlayer* p,
     // Full player-inventory refresh only for window 0.
     if (pkt.window_id == 0) {
         for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
+    } else if (lceChestRemoteIsOpen() && pkt.window_id == lceChestRemoteWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceChestRemoteClearSlot(i);
+    } else if (lceFurnaceRemoteIsOpen() && pkt.window_id == lceFurnaceRemoteWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceFurnaceRemoteClearSlot(i);
+    } else if (lceRemoteSimpleAnyOpen() && pkt.window_id == lceRemoteSimpleWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceRemoteSimpleClearSlot(i);
+    } else if (lceBrewingRemoteIsOpen() && pkt.window_id == lceBrewingRemoteWindowId() && containerSlots > 0) {
+        for (int i = 0; i < containerSlots; ++i) lceBrewingRemoteClearSlot(i);
     }
     for (std::size_t i = 0; i < pkt.slots.size(); ++i)
         netApplyRemoteSlot(p, pkt.window_id, static_cast<int>(i), pkt.slots[i], containerSlots);
@@ -546,7 +589,9 @@ static void netRemoteFrame() {
     // remote death, so the respawn screen never opens on server-side kills.
     och::net::proto47::UpdateHealthPacket hp;
     if (rc.take_health(&hp)) {
-        const int h = (hp.health <= 0.0F) ? 0
+        // !(>0) also catches a NaN health float, which must never reach
+        // the (int) cast (undefined behaviour).
+        const int h = !(hp.health > 0.0F) ? 0
                     : static_cast<int>(std::ceil(hp.health));
         p->health = h;
         if (p->foodData.getFoodLevel() != hp.food) p->foodData.setFoodLevel(hp.food);
@@ -563,6 +608,14 @@ static void netRemoteFrame() {
         p->hurtDir = 0;
         // Avoid ghost items until server window-items sync arrives.
         if (p->inventory) for (int i = 9; i < 45; ++i) p->inventory->clearSlot(i);
+    }
+
+    std::uint8_t rejectWin = 0;
+    if (rc.take_transaction_reject(&rejectWin)) {
+        (void)rejectWin;
+        // Server rejected the action; drop local cursor ghost and wait for S30.
+        LceContainerScreen::setRemoteCarried(-1, 0, 0);
+        hudChatMessage("[Server] Inventory action rejected");
     }
 
     och::net::proto47::TimeUpdatePacket tpk;
@@ -591,11 +644,73 @@ static void netRemoteFrame() {
         if (gsp.reason == 2) g_world.raining = false;
     }
 
+    och::net::proto47::OpenWindowPacket ow;
+    if (rc.take_open_window(&ow)) {
+        const std::string& t = ow.type;
+        const bool chestLike = (t == "minecraft:chest" || t == "minecraft:container" ||
+                                t == "minecraft:hopper" || t == "minecraft:dispenser" ||
+                                t == "minecraft:dropper" || t == "minecraft:trapped_chest");
+        if (lceChestRemoteIsOpen()) lceChestRemoteClose(lceChestRemoteWindowId());
+        if (lceFurnaceRemoteIsOpen()) lceFurnaceRemoteClose(lceFurnaceRemoteWindowId());
+        if (lceRemoteSimpleAnyOpen()) lceRemoteSimpleClose(lceRemoteSimpleWindowId());
+        if (lceBrewingRemoteIsOpen()) lceBrewingRemoteClose(lceBrewingRemoteWindowId());
+        if (chestLike) {
+            lceChestOpenRemote(ow.title.c_str(), static_cast<int>(ow.slot_count), ow.window_id);
+        } else if (t == "minecraft:furnace") {
+            lceFurnaceOpenRemote(ow.window_id, ow.title.c_str());
+        } else if (t == "minecraft:crafting_table" || t == "minecraft:anvil" || t == "minecraft:enchanting_table" ||
+                   t == "minecraft:beacon" || t == "minecraft:villager") {
+            lceRemoteSimpleOpen(t.c_str(), ow.window_id, ow.title.c_str());
+        } else if (t == "minecraft:brewing_stand") {
+            lceBrewingOpenRemote(ow.window_id, ow.title.c_str());
+        }
+        // Crafting/anvil/enchant/beacon/villager use the generic remote
+        // container above; brewing uses its own screen. Unrecognised window
+        // types still get their S30/S2F slots and S31 properties tracked.
+    }
+
+    std::uint8_t closedWindow = 0;
+    if (rc.take_close_window(&closedWindow)) {
+        if (lceChestRemoteIsOpen() && lceChestRemoteWindowId() == closedWindow) {
+            lceChestRemoteClose(closedWindow);
+        }
+        if (lceFurnaceRemoteIsOpen() && lceFurnaceRemoteWindowId() == closedWindow) {
+            lceFurnaceRemoteClose(closedWindow);
+        }
+        if (lceRemoteSimpleAnyOpen() && lceRemoteSimpleWindowId() == closedWindow) {
+            lceRemoteSimpleClose(closedWindow);
+        }
+        if (lceBrewingRemoteIsOpen() && lceBrewingRemoteWindowId() == closedWindow) {
+            lceBrewingRemoteClose(closedWindow);
+        }
+    }
+
     och::net::proto47::WindowItemsPacket wpk;
     if (rc.take_window_items(&wpk)) netApplyRemoteWindowItems(p, wpk, rc.active_window_slots());
 
+    och::net::proto47::TradeListPacket tlp;
+    if (rc.take_trade_list(&tlp)) {
+        if (lceRemoteSimpleIsOpen() && static_cast<int>(lceRemoteSimpleWindowId()) == tlp.window_id)
+            lceRemoteSimpleSetTradeList(&tlp);
+    }
+
     och::net::proto47::SetSlotPacket spk;
-    while (rc.pop_set_slot(&spk)) netApplyRemoteSlot(p, spk.window_id, spk.slot, spk.data, rc.active_window_slots());
+    while (rc.pop_set_slot(&spk)) {
+        // The wire window id is an unsigned byte; 255 is signed -1 (cursor).
+        const int signedWindowId = static_cast<int>(static_cast<std::int8_t>(spk.window_id));
+        netApplyRemoteSlot(p, signedWindowId, spk.slot, spk.data, rc.active_window_slots());
+    }
+
+    och::net::proto47::WindowPropertyPacket wpp;
+    while (rc.pop_window_property(&wpp)) {
+        if (lceFurnaceRemoteIsOpen() && wpp.window_id == lceFurnaceRemoteWindowId()) {
+            lceFurnaceRemoteSetProperty(wpp.property, wpp.value);
+        } else if (lceBrewingRemoteIsOpen() && wpp.window_id == lceBrewingRemoteWindowId()) {
+            lceBrewingRemoteSetProperty(wpp.property, wpp.value);
+        } else if (lceRemoteSimpleAnyOpen() && wpp.window_id == lceRemoteSimpleWindowId()) {
+            lceRemoteSimpleSetProperty(wpp.property, wpp.value);
+        }
+    }
 
     std::uint8_t heldSlot = 0;
     if (rc.take_held_item_change(&heldSlot) && p->inventory && heldSlot < 9) {
@@ -640,11 +755,14 @@ static void netRemoteFrame() {
     // already sent the C06 confirmation for the resolved position.
     och::net::MotionPose snap;
     bool gotTeleport = false;
-    if (rc.consume_teleport(pose, p->onGround, &snap)) {
+    if (rc.consume_teleport(pose, true, &snap)) {
         gotTeleport = true;
         // MotionPose Y is feet; Entity::y is eye height (feet + heightOffset).
         p->x = static_cast<float>(snap.x);
-        p->y = static_cast<float>(snap.y + p->heightOffset);
+        // Keep feet >= snapped Y; the float round-trip (5.62f - 1.62f)
+        // can land epsilon-inside the support block (3.9999998). A small
+        // fixed nudge is robust across float representations.
+        p->y = static_cast<float>(snap.y + (double)p->heightOffset + 0.001);
         p->z = static_cast<float>(snap.z);
         // Snap prev/current together so render interpolation does not sweep
         // from the pre-teleport pose, and kill residual velocity/fall state.
@@ -668,9 +786,46 @@ static void netRemoteFrame() {
 
     // The bootstrap freezes ticks until this first authoritative spawn. Do
     // not send local movement before the server position has been applied.
-    if (g_remoteAwaitingSpawn) {
-        if (gotTeleport) g_remoteAwaitingSpawn = false;
-        return;
+    // Keep frozen until the spawn chunk is resident too; otherwise local
+    // gravity drops the player through not-yet-received remote terrain and the
+    // server kicks for "floating too long" (allow-flight=false default).
+    static bool s_remoteSpawnTeleportSeen = false;
+    static int s_remoteSpawnWaitFrames = 0;
+    if (!g_remoteAwaitingSpawn) {
+        s_remoteSpawnTeleportSeen = false;
+        s_remoteSpawnWaitFrames = 0;
+    } else {
+        if (gotTeleport) s_remoteSpawnTeleportSeen = true;
+        if (s_remoteSpawnTeleportSeen) {
+            const int bx = (int)std::floor(p->x);
+            const int by = (int)std::floor(static_cast<double>(p->y) - p->heightOffset);
+            const int bz = (int)std::floor(p->z);
+            const bool chunkReady = g_level.hasChunksAt(bx, by - 1, bz, bx, by, bz);
+            if (chunkReady || ++s_remoteSpawnWaitFrames > 900) {
+                g_remoteAwaitingSpawn = false;
+                s_remoteSpawnTeleportSeen = false;
+                s_remoteSpawnWaitFrames = 0;
+            } else {
+                // Keep reporting the snapped pose while frozen so the server
+                // doesn't treat silence as floating/stalled movement.
+                rc.report_movement(pose, true, false);
+                return;
+            }
+        }
+        if (g_remoteAwaitingSpawn) return;
+    }
+
+    // Float storage can leave feet epsilon-inside the support block
+    // (e.g. 5.62f - 1.62f == 3.9999998), which confuses collision and
+    // makes remote movement feel stuck. Nudge on-ground players up.
+    if (p->onGround) {
+        const double feet = (double)p->y - p->heightOffset;
+        const double nearest = std::floor(feet + 0.5);
+        if (nearest - feet > 0.0 && nearest - feet < 0.01) {
+            p->y = static_cast<float>(nearest + (double)p->heightOffset + 0.001);
+            p->setPos(p->x, p->y, p->z);
+            pose.y = nearest + 0.001;
+        }
     }
 
     // Report the real post-physics pose; the controller throttles to ~20 Hz
@@ -678,6 +833,16 @@ static void netRemoteFrame() {
     // first throttled report a no-op, so no duplicate C06 is sent.
     rc.report_movement(pose, p->onGround, false);
 }
+
+// Upstream 2.2.1 split-screen frame integration is intentionally not merged
+// into the remote-aware main loop yet; a single local view is always drawn.
+// This satisfies menu_common's split-draw hook until that integration lands.
+bool splitDrawAll(MenuState& /*s*/) { return false; }
+
+// Upstream's split-screen pointer check (used by input_wii under
+// MAX_LOCAL_PLAYERS > 1). The main loop above never draws a split
+// viewport, so the pointer is never in a half viewport.
+bool playerInHalf() { return false; }
 
 int main(int argc, char* argv[]) {
     Item::initItems();

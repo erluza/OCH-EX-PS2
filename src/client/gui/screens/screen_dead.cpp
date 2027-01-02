@@ -1,4 +1,5 @@
 
+#include "world/level/local_players.h"
 #include "render/render_manager.h"
 #include "client/gui/screens/abstract_container_screen.h"
 #include "platform/input.h"
@@ -17,10 +18,15 @@
 #include "client/gui/screens/lce/lce_widgets.h"
 
 bool g_deadScreen = false;
+PLAYER_STATE(g_deadScreen)
 static int   s_deadSel  = 0;
+PLAYER_STATE(s_deadSel)
 static bool  s_exitBox  = false;
+PLAYER_STATE(s_exitBox)
 static int   s_exitSel  = 0;
+PLAYER_STATE(s_exitSel)
 static float s_openTime = 0.0f;
+PLAYER_STATE(s_openTime)
 
 static const float DEAD_WAIT = 1.5f;
 
@@ -79,9 +85,17 @@ void DeadScreen::handleInput(MenuState& s, unsigned int pressed, unsigned int ) 
     if (pressed & BTN_CROSS) {
         uiSound(UI_SFX_PRESS);
         if (s_deadSel == 0) {
-            if (g_remoteWorld) playerRequestRemoteRespawn();
-            else playerRespawn();
+            if (g_remoteWorld) {
+                playerRequestRemoteRespawn();
+            } else {
+                if (g_dimHopTarget != DIM_NO_HOP) return;
+                playerRespawn();
+            }
             g_deadScreen = false;
+#if MAX_LOCAL_PLAYERS > 1
+        } else if (g_level.currentPlayerIdx()) {
+            g_leaveRequested = true;
+#endif
         } else {
             s_exitBox = true;
             s_exitSel = 0;
@@ -105,6 +119,7 @@ void DeadScreen::renderContent(MenuState& s) {
     const float H = LCE_SCREEN_H;
     lceTextCentered(LCE_SCREEN_W * 0.5f, H / 4 + 20, "You Died!", LCE_WHITE, LCE_TEXT_2);
 #if defined(PLATFORM_PS2)
+    // Heritage keeps the death menu on the wide legacy button column.
     lceButton(LCE_MENU_BTN_X, H / 2 + 20, "Respawn",   s_deadSel == 0, active, LCE_MENU_BTN_W, LCE_MENU_BTN_H);
     lceButton(LCE_MENU_BTN_X, H / 2 + 45, "Exit Game", s_deadSel == 1, active, LCE_MENU_BTN_W, LCE_MENU_BTN_H);
 #else

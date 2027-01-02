@@ -10,7 +10,7 @@
 
 extern bool g_worldBuilt;
 extern bool g_invOpen, g_creativeOpen;
-extern bool g_craftOpen, g_furnaceOpen, g_chestOpen, g_deadScreen, g_tradingOpen;
+extern bool g_craftOpen, g_furnaceOpen, g_chestOpen, g_deadScreen, g_tradingOpen, g_remoteCraftOpen;
 
 #if defined(PLATFORM_3DS)
 #include "render/c3d/ctr_screens.h"
@@ -61,6 +61,16 @@ bool lcePointerScreenUp() {
                  o == &lceFurnaceScreen() || o == LceContainerScreen::s_open || lceChestScreenIs(o));
 }
 
+#if MAX_LOCAL_PLAYERS > 1
+
+bool containerScreenOpen(const LceContainerScreen* s) {
+    const Screen* o = s;
+    return s == LceContainerScreen::s_open || (g_invOpen && o == &lceInventoryScreen()) ||
+           (g_creativeOpen && o == &lceCreativeScreen()) || (g_furnaceOpen && o == &lceFurnaceScreen()) ||
+           (g_chestOpen && lceChestScreenIs(o));
+}
+#endif
+
 bool lceWorldBehindUp() {
     return lcePointerScreenUp() || (g_craftOpen && overlayScreen() == &craftScreen()) ||
            (g_tradingOpen && overlayScreen() == &lceTradingScreen());
@@ -69,8 +79,9 @@ bool lceWorldBehindUp() {
 #if defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
 bool g_guiLarge = true, g_uiBig = false, g_uiBigNow = false;
 
-void guiLargeUpdate() { g_uiBig = g_guiLarge && lceWorldBehindUp() && keyboardStatus() == KEYBOARD_CLOSED; }
-void guiLargeDraw(bool on) { g_uiBigNow = on && g_uiBig; g_renderer.UiScale(g_uiBigNow ? 2.0f : 1.0f); }
+void guiLargeUpdate() { g_uiBig = (g_level.playerCount > 1 && !menuOskUp()) || (g_guiLarge && lceWorldBehindUp() && keyboardStatus() == KEYBOARD_CLOSED); }
+void guiLargeDraw(bool on) { g_uiBigNow = on && g_uiBig; g_renderer.UiScale(g_uiBigNow ? guiLargeScale() : 1.0f); }
+float guiLargeScale() { return g_level.playerCount < 2 ? 2.0f : 1.0f; }
 #endif
 
 Screen* overlayScreen() {
@@ -88,6 +99,7 @@ Screen* overlayScreen() {
     if (g_furnaceOpen)  return &lceFurnaceScreen();
     if (LceContainerScreen::s_open) return LceContainerScreen::s_open;
     if (g_chestOpen)    return &lceChestScreen();
+    if (g_remoteCraftOpen) return &lceRemoteCraftScreen();
     if (g_creativeOpen && g_level.player) return &lceCreativeScreen();
     if (g_invOpen && g_level.player)      return &lceInventoryScreen();
     return 0;

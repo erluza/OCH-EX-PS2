@@ -85,7 +85,7 @@ static PVert s_model[144];
 static PVert s_text[512];
 
 unsigned int tileEntityLightColor(Level* level, int x, int y, int z) {
-    return level ? lightColorAt(level->w, x, y, z) : g_brightColor[15];
+    return level ? lightColorAt(level->w, x, y, z) : g_brightRenderColor[15];
 }
 
 namespace {

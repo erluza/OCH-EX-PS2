@@ -27,7 +27,7 @@ static void particleTile(unsigned char id, unsigned char data, int f, int* col, 
     if (id == BLOCK_REDSTONE_WIRE) *tint = 0xFF000080u;
 }
 
-extern unsigned int g_brightColor[16];
+extern unsigned int g_brightRenderColor[16];
 
 int g_particles = 1;
 extern int g_cloudTicks;

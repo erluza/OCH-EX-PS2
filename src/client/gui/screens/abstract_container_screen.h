@@ -2,6 +2,8 @@
 #ifndef MCPSP_CLIENT_GUI_SCREENS_ABSTRACT_CONTAINER_SCREEN_H
 #define MCPSP_CLIENT_GUI_SCREENS_ABSTRACT_CONTAINER_SCREEN_H
 
+#include <cstdint>
+
 #include "client/gui/ui_large.h"
 #include "client/gui/screens/screen.h"
 #include "world/inventory/container_click.h"
@@ -42,8 +44,14 @@ public:
     virtual int hints(ButtonHint* h);
     void removed();
     void reopen() { active = false; }
+    void setActive(bool v) { active = v; }
 
     static LceContainerScreen* s_open;
+
+    // Applies the authoritative cursor stack (S2F window=-1, slot=-1) to the
+    // container currently processing input, including the player-inventory
+    // screen which does not register itself in s_open.
+    static void setRemoteCarried(int block_id, int count, int damage);
 #if defined(PLATFORM_TV)
     void large(float w, float h, const LceGrid* g) { fits[1] = { w, h, g }; }
 #endif
@@ -53,6 +61,7 @@ public:
 
     static void removeOpen() { if (s_open) { LceContainerScreen* o = s_open; o->removed(); o->setClosed(); s_open = 0; } }
 
+    void forgetCarried() { menu.carried.setNull(); }
 protected:
     LceContainerScreen(float panelW, float panelH, const LceGrid* grids, int ngrids,
                        int invGrid, int useGrid, int startGrid);
@@ -135,12 +144,22 @@ private:
 #if defined(PLATFORM_3DS)
     int  topOf(int grid) const { return grid < 2 ? gridTop[grid] : 0; }
 #endif
-    const int ngrids, invGrid, useGrid, startGrid;
+    int ngrids, invGrid, useGrid, startGrid;
     ItemInstance loaded[ContainerMenu::MAX_SLOTS];
     int  inputTicks, idleSteps;
     Tap  tap;
     int  curGrid, curX, curY;
     bool active;
+
+    // Remote Protocol-47 mode-5 drag state. Only used by the PC mouse path;
+    // gamepad/console clicks continue through the immediate click() path.
+    bool remoteDragArmed = false;
+    bool remoteDragDragging = false;
+    std::uint8_t remoteDragButton = 0;
+    int remoteDragCount = 0;
+    int remoteDragSlots[ContainerMenu::MAX_SLOTS]{};
+    float remoteDragStartX = 0.0f;
+    float remoteDragStartY = 0.0f;
 
 #if defined(PLATFORM_TV)
     struct { float w, h; const LceGrid* g; } fits[2];

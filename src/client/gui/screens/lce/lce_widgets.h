@@ -28,7 +28,6 @@ void lceBlitTiledX(float sx, float sy, float sw, float sh,
                    float x, float y, float w, float cap, unsigned int tint);
 
 void lceLogo(void);
-void lceLogoMain(void);
 
 void lceLogoRect(float* x, float* y, float* w, float* h);
 const int LCE_LOGO_TV_SPARE = 60;

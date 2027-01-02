@@ -1,5 +1,6 @@
 #include "net/proto47.h"
 
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,17 +54,19 @@ private:
 
     bool parse_value(JsonValue& out) {
         if (++depth_ > 48 || p_ >= end_) return false;
+        bool ok = false;
         skip_ws();
         const char c = *p_;
-        if (c == '{') return parse_object(out);
-        if (c == '[') return parse_array(out);
-        if (c == '"') {
+        if (c == '{') ok = parse_object(out);
+        else if (c == '[') ok = parse_array(out);
+        else if (c == '"') {
             out.type = JsonValue::String;
-            return parse_string(out.string);
-        }
-        if (c == 't' || c == 'f') return parse_bool(out);
-        if (c == 'n') return parse_null(out);
-        return parse_number(out);
+            ok = parse_string(out.string);
+        } else if (c == 't' || c == 'f') ok = parse_bool(out);
+        else if (c == 'n') ok = parse_null(out);
+        else ok = parse_number(out);
+        --depth_;
+        return ok;
     }
 
     bool parse_object(JsonValue& out) {
@@ -335,8 +338,9 @@ static void strip_section_codes(std::string& s) {
         if (c == 0xC2U && i + 1 < s.size() &&
             static_cast<unsigned char>(s[i + 1]) == 0xA7U) {
             // UTF-8 section sign '§' (U+00A7) used by legacy formatting.
+            // i += 2 lands on the format-code byte; the loop's ++i then
+            // steps past it (an extra ++i here would eat the next char).
             i += 2;
-            if (i < s.size()) ++i;  // skip format code byte
             continue;
         }
         if (c == 0xA7U) {
@@ -503,6 +507,44 @@ std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt) {
     return frame_packet(static_cast<std::int32_t>(ServerboundId::play_click_window), w);
 }
 
+std::vector<std::uint8_t> encode_enchant_item(std::uint8_t window_id, std::uint8_t option) {
+    ByteWriter w(4U);
+    w.write_u8(window_id);
+    w.write_u8(option);
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_enchant_item), w);
+}
+
+std::vector<std::uint8_t> encode_custom_payload(std::string_view channel,
+                                                const std::vector<std::uint8_t>& data) {
+    ByteWriter w(channel.size() + data.size() + 8U);
+    w.write_string(channel);
+    if (!data.empty()) w.write_bytes(data.data(), data.size());
+    return frame_packet(static_cast<std::int32_t>(ServerboundId::play_custom_payload), w);
+}
+
+std::vector<std::uint8_t> encode_plugin_message_string(std::string_view channel,
+                                                        std::string_view value) {
+    ByteWriter payload(64U);
+    payload.write_string(value);
+    return encode_custom_payload(channel, payload.buffer());
+}
+
+std::vector<std::uint8_t> encode_plugin_message_two_ints(std::string_view channel,
+                                                         std::int32_t a,
+                                                         std::int32_t b) {
+    ByteWriter payload(8U);
+    payload.write_i32(a);
+    payload.write_i32(b);
+    return encode_custom_payload(channel, payload.buffer());
+}
+
+std::vector<std::uint8_t> encode_plugin_message_int(std::string_view channel,
+                                                    std::int32_t value) {
+    ByteWriter payload(4U);
+    payload.write_i32(value);
+    return encode_custom_payload(channel, payload.buffer());
+}
+
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data) {
     ByteWriter w(16U);
     w.write_varint(entity_id);
@@ -622,6 +664,13 @@ ReadResult<PlayerPosLookPacket> decode_clientbound_pos_look(ByteReader& r) noexc
     if (!pitch.ok()) return {pkt, pitch.error};
     const auto flags = r.read_u8();
     if (!flags.ok()) return {pkt, flags.error};
+    // A NaN/Inf teleport would poison the local player pose permanently;
+    // fail the packet instead (the session then closes cleanly).
+    if (!std::isfinite(x.value) || !std::isfinite(y.value) ||
+        !std::isfinite(z.value) || !std::isfinite(yaw.value) ||
+        !std::isfinite(pitch.value)) {
+        return {pkt, WireError::invalid_length};
+    }
 
     pkt.x = x.value;
     pkt.y = y.value;
@@ -859,6 +908,45 @@ ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) n
     return {pkt, WireError::ok};
 }
 
+ReadResult<CustomPayloadPacket> decode_custom_payload(ByteReader& r) noexcept {
+    CustomPayloadPacket pkt{};
+    const auto channel = r.read_string();
+    if (!channel.ok()) return {pkt, channel.error};
+    pkt.channel = channel.value;
+    const std::size_t rem = r.remaining();
+    if (rem > 0) {
+        pkt.data.resize(rem);
+        const WireError err = r.read_bytes(pkt.data.data(), rem);
+        if (err != WireError::ok) return {pkt, err};
+    }
+    return {pkt, WireError::ok};
+}
+
+ReadResult<TradeListPacket> decode_trade_list(ByteReader& r) noexcept {
+    TradeListPacket pkt{};
+    const auto wid = r.read_i32();
+    if (!wid.ok()) return {pkt, wid.error};
+    pkt.window_id = wid.value;
+    const auto size = r.read_u8();
+    if (!size.ok()) return {pkt, size.error};
+    pkt.trades.clear();
+    pkt.trades.reserve(size.value);
+    for (std::uint8_t i = 0; i < size.value; ++i) {
+        TradeOffer t{};
+        const auto in1 = decode_slot(r); if (!in1.ok()) return {pkt, in1.error}; t.input1 = in1.value;
+        const auto out = decode_slot(r); if (!out.ok()) return {pkt, out.error}; t.output = out.value;
+        const auto has2 = r.read_bool(); if (!has2.ok()) return {pkt, has2.error}; t.has_second = has2.value;
+        if (t.has_second) {
+            const auto in2 = decode_slot(r); if (!in2.ok()) return {pkt, in2.error}; t.input2 = in2.value;
+        }
+        const auto dis = r.read_bool(); if (!dis.ok()) return {pkt, dis.error}; t.disabled = dis.value;
+        const auto uses = r.read_i32(); if (!uses.ok()) return {pkt, uses.error}; t.uses = uses.value;
+        const auto maxUses = r.read_i32(); if (!maxUses.ok()) return {pkt, maxUses.error}; t.max_uses = maxUses.value;
+        pkt.trades.push_back(t);
+    }
+    return {pkt, WireError::ok};
+}
+
 ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept {
     OpenWindowPacket pkt{};
     const auto wid = r.read_u8(); if (!wid.ok()) return {pkt, wid.error};
@@ -880,6 +968,17 @@ ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept {
     CloseWindowPacket pkt{};
     const auto wid = r.read_u8(); if (!wid.ok()) return {pkt, wid.error};
     pkt.window_id = wid.value;
+    return {pkt, WireError::ok};
+}
+
+ReadResult<WindowPropertyPacket> decode_window_property(ByteReader& r) noexcept {
+    WindowPropertyPacket pkt{};
+    const auto wid = r.read_u8(); if (!wid.ok()) return {pkt, wid.error};
+    const auto prop = r.read_i16(); if (!prop.ok()) return {pkt, prop.error};
+    const auto val = r.read_i16(); if (!val.ok()) return {pkt, val.error};
+    pkt.window_id = wid.value;
+    pkt.property = prop.value;
+    pkt.value = val.value;
     return {pkt, WireError::ok};
 }
 
@@ -1196,6 +1295,49 @@ WireError decode_entity_metadata_skip(ByteReader& r) noexcept {
     const auto id = r.read_varint();
     if (!id.ok()) return id.error;
     return skip_entity_metadata(r);
+}
+
+// Storing variant of the 1.8 data-watcher skip above: identical wire
+// walk and entry cap, but each value is kept for application (item
+// stacks on ItemEntity, XP value on ExperienceOrb, entity flags).
+ReadResult<EntityMetadataPacket> decode_entity_metadata(ByteReader& r) noexcept {
+    EntityMetadataPacket pkt{};
+    const auto id = r.read_varint();
+    if (!id.ok()) return {pkt, id.error};
+    pkt.entity_id = id.value;
+    for (int i = 0; i < 64; ++i) {
+        const auto b = r.read_u8();
+        if (!b.ok()) return {pkt, b.error};
+        if (b.value == 0x7F) return {std::move(pkt), WireError::ok};
+        MetadataEntry e{};
+        e.index = static_cast<std::uint8_t>(b.value & 0x1F);
+        e.type = static_cast<std::uint8_t>((b.value >> 5) & 0x07);
+        switch (e.type) {
+            case 0: { auto v = r.read_u8(); if (!v.ok()) return {pkt, v.error}; e.int_value = static_cast<std::int8_t>(v.value); break; }
+            case 1: { auto v = r.read_i16(); if (!v.ok()) return {pkt, v.error}; e.int_value = v.value; break; }
+            case 2: { auto v = r.read_i32(); if (!v.ok()) return {pkt, v.error}; e.int_value = v.value; break; }
+            case 3: { auto v = r.read_f32(); if (!v.ok()) return {pkt, v.error}; e.float_value = v.value; break; }
+            case 4: { auto v = r.read_string(32767U); if (!v.ok()) return {pkt, v.error}; e.string_value = v.value; break; }
+            case 5: { auto v = decode_slot(r); if (!v.ok()) return {pkt, v.error}; e.slot_value = v.value; break; }
+            case 6: {
+                auto x = r.read_i32(); if (!x.ok()) return {pkt, x.error};
+                auto y = r.read_i32(); if (!y.ok()) return {pkt, y.error};
+                auto z = r.read_i32(); if (!z.ok()) return {pkt, z.error};
+                e.vec3i[0] = x.value; e.vec3i[1] = y.value; e.vec3i[2] = z.value;
+                break;
+            }
+            case 7: {
+                auto x = r.read_f32(); if (!x.ok()) return {pkt, x.error};
+                auto y = r.read_f32(); if (!y.ok()) return {pkt, y.error};
+                auto z = r.read_f32(); if (!z.ok()) return {pkt, z.error};
+                e.vec3f[0] = x.value; e.vec3f[1] = y.value; e.vec3f[2] = z.value;
+                break;
+            }
+            default: return {pkt, WireError::invalid_length};
+        }
+        pkt.entries.push_back(std::move(e));
+    }
+    return {pkt, WireError::invalid_length};
 }
 
 }  // namespace och::net::proto47

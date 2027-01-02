@@ -17,12 +17,25 @@ int popcount16(std::uint16_t v) {
     return n;
 }
 
+// Chunk coordinates arrive as raw server VarInts. Reject anything beyond
+// the vanilla ±30M-block border before any cx*16 arithmetic (signed
+// overflow would be UB) or ring-slot adoption. The engine's finite local
+// world box must NOT be used here: remote terrain legitimately lives
+// outside it and reaches us through the modulo chunk ring.
+constexpr int kMaxJavaChunkCoord = 1875000;  // 30,000,000 blocks / 16
+
+bool chunkCoordOk(int cx, int cz) {
+    return cx >= -kMaxJavaChunkCoord && cx <= kMaxJavaChunkCoord &&
+           cz >= -kMaxJavaChunkCoord && cz <= kMaxJavaChunkCoord;
+}
+
 }  // namespace
 
 ChunkWriteStatus chunk_writer_apply(World* world, const ChunkData& chunk,
                                     const ChunkWriterOptions& options,
                                     ChunkWriterStats* stats) {
     if (world == nullptr) return ChunkWriteStatus::no_world;
+    if (!chunkCoordOk(chunk.chunk_x, chunk.chunk_z)) return ChunkWriteStatus::bad_chunk;
 
     const int cx = chunk.chunk_x;
     const int cz = chunk.chunk_z;
@@ -148,6 +161,7 @@ ChunkWriteStatus chunk_writer_apply_block_change(World* world, int x, int y,
 
 void chunk_writer_build_mesh(World* world, int chunk_x, int chunk_z) {
     if (world == nullptr) return;
+    if (!chunkCoordOk(chunk_x, chunk_z)) return;
     if (!worldChunkReady(world, chunk_x, chunk_z)) return;
     ChunkMesh* mesh = worldMesh(world, chunk_x, chunk_z);
     chunkBuildMesh(mesh, world, chunk_x * CHUNK_SX, chunk_z * CHUNK_SZ);

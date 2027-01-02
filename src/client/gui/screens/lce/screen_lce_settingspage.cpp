@@ -90,7 +90,7 @@ const Row kRows[] = {
 #if !defined(PLATFORM_PS2) && !(defined(PLATFORM_PC) || defined(PLATFORM_XBOX) || (defined(PLATFORM_WII) && !defined(PLATFORM_GC)))
     { LCE_SET_GRAPHICS, "Brightness",            "Brightness" },
 #endif
-    { LCE_SET_GRAPHICS, "Fog",                   "Fog" },
+    { LCE_SET_GRAPHICS, "Fog",                   "Distance Fog" },
 
 #if defined(PLATFORM_ASKS_NAME)
 
@@ -109,6 +109,11 @@ const Row kRows[] = {
 #endif
 #if defined(PLATFORM_ANDROID) || (defined(PLATFORM_TV) && !defined(PLATFORM_PS2))
     { LCE_SET_UI,       "GUI Size",              "GUI Size" },
+#endif
+#if MAX_LOCAL_PLAYERS > 1
+    { LCE_SET_UI,       "Large Crosshair",       "Large Crosshair" },
+    { LCE_SET_UI,       "Large Split Screen Crosshair", "Large Split Crosshair" },
+    { LCE_SET_UI,       "Vertical Split Screen", "Vertical Split Screen" },
 #endif
 #if !defined(PLATFORM_3DS)
     { LCE_SET_UI,       "HUD Size",              "HUD Size" },

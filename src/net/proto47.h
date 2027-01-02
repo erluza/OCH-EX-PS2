@@ -35,8 +35,10 @@ enum class ServerboundId : std::int32_t {
     play_click_window = 0x0E,
     play_close_window = 0x0D,
     play_confirm_transaction = 0x0F,
+    play_enchant_item = 0x11,
     play_client_settings = 0x15,
     play_client_status = 0x16,
+    play_custom_payload = 0x17,
 };
 
 enum class ClientboundId : std::int32_t {
@@ -356,6 +358,26 @@ struct EntityStatusPacket {
     std::uint8_t status{0};
 };
 
+// One Protocol-47 entity-metadata entry (S1C). Type ids: 0 byte, 1 short,
+// 2 int, 3 float, 4 string, 5 slot, 6 position (3 ints), 7 rotation
+// (3 floats). Only the field matching `type` is populated.
+struct MetadataEntry {
+    std::uint8_t index{0};
+    std::uint8_t type{0};
+    std::int32_t int_value{0};
+    float float_value{0.0F};
+    std::string string_value;
+    SlotData slot_value{};
+    std::int32_t vec3i[3]{0, 0, 0};
+    float vec3f[3]{0.0F, 0.0F, 0.0F};
+};
+
+// S1C Entity Metadata.
+struct EntityMetadataPacket {
+    std::int32_t entity_id{0};
+    std::vector<MetadataEntry> entries;
+};
+
 // S0D Collect Item.
 struct CollectItemPacket {
     std::int32_t collected_entity_id{0};
@@ -383,6 +405,26 @@ struct ConfirmTransactionPacket {
     bool accepted{false};
 };
 
+struct CustomPayloadPacket {
+    std::string channel;
+    std::vector<std::uint8_t> data;
+};
+
+struct TradeOffer {
+    SlotData input1{};
+    SlotData output{};
+    bool has_second{false};
+    SlotData input2{};
+    bool disabled{false};
+    std::int32_t uses{0};
+    std::int32_t max_uses{0};
+};
+
+struct TradeListPacket {
+    std::int32_t window_id{0};
+    std::vector<TradeOffer> trades;
+};
+
 // S2D Open Window (minimal).
 struct OpenWindowPacket {
     std::uint8_t window_id{0};
@@ -394,6 +436,13 @@ struct OpenWindowPacket {
 // S2E Close Window.
 struct CloseWindowPacket {
     std::uint8_t window_id{0};
+};
+
+// S31 Window Property.
+struct WindowPropertyPacket {
+    std::uint8_t window_id{0};
+    std::int16_t property{0};
+    std::int16_t value{0};
 };
 
 // Encoders (produce complete framed packets ready for ITransport::send_all)
@@ -412,6 +461,16 @@ std::vector<std::uint8_t> encode_held_item_change(std::int16_t slot);
 std::vector<std::uint8_t> encode_close_window(std::uint8_t window_id);
 std::vector<std::uint8_t> encode_confirm_transaction(const ConfirmTransactionPacket& pkt);
 std::vector<std::uint8_t> encode_click_window(const ClickWindowPacket& pkt);
+std::vector<std::uint8_t> encode_enchant_item(std::uint8_t window_id, std::uint8_t option);
+std::vector<std::uint8_t> encode_custom_payload(std::string_view channel,
+                                                const std::vector<std::uint8_t>& data);
+std::vector<std::uint8_t> encode_plugin_message_string(std::string_view channel,
+                                                       std::string_view value);
+std::vector<std::uint8_t> encode_plugin_message_two_ints(std::string_view channel,
+                                                         std::int32_t a,
+                                                         std::int32_t b);
+std::vector<std::uint8_t> encode_plugin_message_int(std::string_view channel,
+                                                    std::int32_t value);
 std::vector<std::uint8_t> encode_entity_action(std::int32_t entity_id, std::int32_t action, std::int32_t aux_data = 0);
 
 // Decoders (operate on packet payload AFTER VarInt length and VarInt packet_id)
@@ -435,8 +494,11 @@ ReadResult<WindowItemsPacket> decode_window_items(ByteReader& r) noexcept;
 ReadResult<SetSlotPacket> decode_set_slot(ByteReader& r) noexcept;
 ReadResult<PlayerAbilitiesPacket> decode_player_abilities(ByteReader& r) noexcept;
 ReadResult<ConfirmTransactionPacket> decode_confirm_transaction(ByteReader& r) noexcept;
+ReadResult<CustomPayloadPacket> decode_custom_payload(ByteReader& r) noexcept;
+ReadResult<TradeListPacket> decode_trade_list(ByteReader& r) noexcept;
 ReadResult<OpenWindowPacket> decode_open_window(ByteReader& r) noexcept;
 ReadResult<CloseWindowPacket> decode_close_window(ByteReader& r) noexcept;
+ReadResult<WindowPropertyPacket> decode_window_property(ByteReader& r) noexcept;
 ReadResult<HeldItemChangePacket> decode_held_item_change(ByteReader& r) noexcept;
 ReadResult<SpawnPlayerPacket> decode_spawn_player(ByteReader& r) noexcept;
 ReadResult<SpawnObjectPacket> decode_spawn_object(ByteReader& r) noexcept;
@@ -454,6 +516,7 @@ ReadResult<CollectItemPacket> decode_collect_item(ByteReader& r) noexcept;
 ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept;
 ReadResult<PlayerListItemPacket> decode_player_list_item(ByteReader& r) noexcept;
 WireError decode_entity_metadata_skip(ByteReader& r) noexcept;
+ReadResult<EntityMetadataPacket> decode_entity_metadata(ByteReader& r) noexcept;
 ReadResult<SlotData> decode_slot(ByteReader& r) noexcept;
 
 // Converts a 1.8 JSON chat component into the plain one-line text used by the

@@ -24,6 +24,7 @@ public:
     virtual int  getEntityTypeId() const;
 
     int getValue() const { return value; }
+    void setValue(int v) { value = v; }  // remote XP orbs learn their value from S1C metadata
     int getIcon() const;
 
     static int getExperienceValue(int maxValue);

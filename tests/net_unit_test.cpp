@@ -714,6 +714,153 @@ void test_session_chunk_event() {
     expect_true(found, "session emits chunk_data event");
 }
 
+void test_session_transaction_and_click_codec() {
+    auto* raw = new ScriptedTransport();
+    Proto47Session session{std::unique_ptr<ITransport>(raw)};
+    SessionConfig cfg;
+    cfg.username = "Tx";
+    session.connect(cfg);
+
+    ByteWriter login;
+    login.write_string("uuid");
+    login.write_string("Tx");
+    raw->in = make_frame(0x02, login);
+    session.poll();
+    drain_events(session);
+
+    ByteWriter join;
+    join.write_i32(7);
+    join.write_u8(0);
+    join.write_i8(0);
+    join.write_u8(1);
+    join.write_u8(2);
+    join.write_string("default");
+    join.write_bool(false);
+    raw->in = make_frame(0x01, join);
+    session.poll();
+    drain_events(session);
+
+    // S32 rejected verdict is exposed as an event; the session itself no
+    // longer echoes it. RemoteClient owns the 1.8 C0F accepted=true reply.
+    raw->sent.clear();
+    ByteWriter rejected;
+    rejected.write_u8(9);
+    rejected.write_i16(1234);
+    rejected.write_bool(false);
+    raw->in = make_frame(0x32, rejected);
+    expect_true(session.poll() == SessionStatus::ok, "poll rejected S32");
+    auto evs = drain_events(session);
+    expect_true(evs.size() == 1 &&
+                    evs[0].kind == SessionEventKind::confirm_transaction &&
+                    evs[0].confirmTransaction.window_id == 9 &&
+                    evs[0].confirmTransaction.action_id == 1234 &&
+                    !evs[0].confirmTransaction.accepted,
+                "rejected S32 decoded");
+    expect_true(raw->sent.empty(), "session does not auto-echo S32");
+
+    // Accepted verdicts are also events and need no reply.
+    ByteWriter accepted;
+    accepted.write_u8(0);
+    accepted.write_i16(1235);
+    accepted.write_bool(true);
+    raw->in = make_frame(0x32, accepted);
+    session.poll();
+    evs = drain_events(session);
+    expect_true(evs.size() == 1 && evs[0].confirmTransaction.accepted,
+                "accepted S32 decoded");
+    expect_true(raw->sent.empty(), "accepted S32 needs no C0F");
+
+    // C0F policy packet: same ids, accepted forced true.
+    const auto c0f = encode_confirm_transaction({9, 1234, true});
+    const auto c0f_peek = peek_packet_frame(c0f.data(), c0f.size());
+    ByteReader c0f_r(c0f.data() + c0f_peek.header_bytes, c0f_peek.body_bytes);
+    expect_true(c0f_r.read_varint().value == 0x0F, "C0F id");
+    expect_true(c0f_r.read_u8().value == 9, "C0F window");
+    expect_true(c0f_r.read_i16().value == 1234, "C0F action");
+    expect_true(c0f_r.read_bool().value, "C0F accepted true");
+    expect_true(c0f_r.at_end(), "C0F end");
+
+    // Mode-4 drop clicks carry an EMPTY clicked slot even though the hovered
+    // slot contains an item; the action id is encoded as supplied.
+    ClickWindowPacket click;
+    click.window_id = 3;
+    click.slot = 17;
+    click.button = 0;
+    click.action_id = 42;
+    click.mode = 4;
+    click.clicked = SlotData{};
+    const auto c0e = encode_click_window(click);
+    const auto c0e_peek = peek_packet_frame(c0e.data(), c0e.size());
+    ByteReader c0e_r(c0e.data() + c0e_peek.header_bytes, c0e_peek.body_bytes);
+    expect_true(c0e_r.read_varint().value == 0x0E, "C0E id");
+    expect_true(c0e_r.read_u8().value == 3, "C0E window");
+    expect_true(c0e_r.read_i16().value == 17, "C0E slot");
+    expect_true(c0e_r.read_u8().value == 0, "C0E button");
+    expect_true(c0e_r.read_i16().value == 42, "C0E action");
+    expect_true(c0e_r.read_u8().value == 4, "C0E mode drop");
+    expect_true(c0e_r.read_i16().value == -1, "C0E drop clicked item empty");
+    expect_true(c0e_r.at_end(), "C0E drop end");
+
+    // C11 Enchant Item: window + option byte.
+    const auto c11 = encode_enchant_item(4, 2);
+    const auto c11_peek = peek_packet_frame(c11.data(), c11.size());
+    ByteReader c11_r(c11.data() + c11_peek.header_bytes, c11_peek.body_bytes);
+    expect_true(c11_r.read_varint().value == 0x11, "C11 id");
+    expect_true(c11_r.read_u8().value == 4, "C11 window");
+    expect_true(c11_r.read_u8().value == 2, "C11 option");
+    expect_true(c11_r.at_end(), "C11 end");
+
+    // 1.8 anvil rename is a C17 plugin message on MC|ItemName with a String
+    // payload; villager trade selection uses an Int payload on MC|TrSel.
+    const auto c17_name = encode_plugin_message_string("MC|ItemName", "Excalibur");
+    const auto c17n_peek = peek_packet_frame(c17_name.data(), c17_name.size());
+    ByteReader c17n_r(c17_name.data() + c17n_peek.header_bytes, c17n_peek.body_bytes);
+    expect_true(c17n_r.read_varint().value == 0x17, "C17 name id");
+    expect_true(c17n_r.read_string().value == "MC|ItemName", "C17 name channel");
+    expect_true(c17n_r.read_string().value == "Excalibur", "C17 name payload");
+    expect_true(c17n_r.at_end(), "C17 name end");
+
+    // 1.8 beacon selection is MC|Beacon with two ints (primary, secondary).
+    const auto c17_beacon = encode_plugin_message_two_ints("MC|Beacon", 1, 10);
+    const auto c17b_peek = peek_packet_frame(c17_beacon.data(), c17_beacon.size());
+    ByteReader c17b_r(c17_beacon.data() + c17b_peek.header_bytes, c17b_peek.body_bytes);
+    expect_true(c17b_r.read_varint().value == 0x17, "C17 beacon id");
+    expect_true(c17b_r.read_string().value == "MC|Beacon", "C17 beacon channel");
+    expect_true(c17b_r.read_i32().value == 1, "C17 beacon primary");
+    expect_true(c17b_r.read_i32().value == 10, "C17 beacon secondary");
+    expect_true(c17b_r.at_end(), "C17 beacon end");
+
+    // 1.8 villager trade selection is MC|TrSel with one int.
+    const auto c17_trade = encode_plugin_message_int("MC|TrSel", 2);
+    const auto c17t_peek = peek_packet_frame(c17_trade.data(), c17_trade.size());
+    ByteReader c17t_r(c17_trade.data() + c17t_peek.header_bytes, c17t_peek.body_bytes);
+    expect_true(c17t_r.read_varint().value == 0x17, "C17 trade id");
+    expect_true(c17t_r.read_string().value == "MC|TrSel", "C17 trade channel");
+    expect_true(c17t_r.read_i32().value == 2, "C17 trade index");
+    expect_true(c17t_r.at_end(), "C17 trade end");
+
+    // MC|TrList payload decode (1.8).
+    {
+        ByteWriter w(64);
+        w.write_i32(5);  // window id
+        w.write_u8(1);   // trade count
+        w.write_i16(-1); // input1 empty
+        w.write_i16(-1); // output empty
+        w.write_bool(false); // no second item
+        w.write_bool(false); // not disabled
+        w.write_i32(1);      // uses
+        w.write_i32(7);      // max uses
+        ByteReader r(w.data(), w.size());
+        const auto tl = decode_trade_list(r);
+        expect_true(tl.ok(), "trade list decode");
+        expect_true(tl.value.window_id == 5, "trade list window");
+        expect_true(tl.value.trades.size() == 1, "trade list count");
+        expect_true(tl.value.trades[0].uses == 1, "trade uses");
+        expect_true(tl.value.trades[0].max_uses == 7, "trade max uses");
+        expect_true(!tl.value.trades[0].has_second, "trade no second");
+    }
+}
+
 void test_client_settings_movement() {
     using namespace och::net;
     using namespace och::net::proto47;
@@ -918,6 +1065,58 @@ void test_player_name_normalization() {
 
 }  // namespace
 
+void test_chat_and_metadata_regressions() {
+    // UTF-8 section sign + format code must remove exactly the two
+    // formatting bytes, never the first content character (regression:
+    // "§aHello" decoded to "ello").
+    const std::string utf8_section = "\xC2\xA7" "aHello";
+    expect_true(chat_json_to_plain(utf8_section) == "Hello",
+                "utf8 section code does not eat next char");
+    expect_true(chat_json_to_plain("\xA7" "aHello") == "Hello",
+                "latin1 section code does not eat next char");
+
+    // A long extra[] array must parse: the JSON depth counter used to
+    // increment without ever decrementing and rejected >48 nested values.
+    std::string deep = "{\"text\":\"x\",\"extra\":[";
+    for (int i = 0; i < 60; ++i) {
+        if (i) deep += ',';
+        deep += "\"s\"";
+    }
+    deep += "]}";
+    const std::string deep_out = chat_json_to_plain(deep);
+    expect_true(deep_out.size() == 1 + 60, "long chat extra array fully parsed");
+
+    // S1C Entity Metadata: flags byte (idx0), ItemEntity slot (idx10),
+    // XP orb value (idx7), terminator 0x7F.
+    ByteWriter mw;
+    mw.write_varint(77);
+    mw.write_u8((0 << 5) | 0);   // index 0, type 0 (byte flags)
+    mw.write_u8(0x01);           // burning
+    mw.write_u8((5 << 5) | 10);  // index 10, type 5 (slot)
+    mw.write_i16(260);           // diamond id
+    mw.write_u8(3);              // count
+    mw.write_u16(7);             // damage
+    mw.write_u8(0);              // no NBT
+    mw.write_u8((2 << 5) | 7);   // index 7, type 2 (int)
+    mw.write_i32(42);            // XP value
+    mw.write_u8(0x7F);
+    ByteReader mr(mw.data(), mw.size());
+    const auto md = decode_entity_metadata(mr);
+    expect_true(md.ok() && md.value.entity_id == 77 && md.value.entries.size() == 3,
+                "entity metadata decodes 3 entries");
+    if (md.ok() && md.value.entries.size() == 3) {
+        expect_true(md.value.entries[0].index == 0 && md.value.entries[0].int_value == 1,
+                    "metadata flags entry");
+        expect_true(md.value.entries[1].index == 10 &&
+                    md.value.entries[1].slot_value.block_id == 260 &&
+                    md.value.entries[1].slot_value.count == 3 &&
+                    md.value.entries[1].slot_value.damage == 7,
+                    "metadata item slot entry");
+        expect_true(md.value.entries[2].index == 7 && md.value.entries[2].int_value == 42,
+                    "metadata xp value entry");
+    }
+}
+
 int main() {
     test_varint_and_varlong();
     test_primitives_and_pos();
@@ -929,9 +1128,11 @@ int main() {
     test_session_disconnect_and_oversized();
     test_chunk_decode();
     test_session_chunk_event();
+    test_session_transaction_and_click_codec();
     test_client_settings_movement();
     test_block_interaction();
     test_player_name_normalization();
+    test_chat_and_metadata_regressions();
     if (g_failed == 0) {
         std::printf("ALL NET UNIT TESTS PASSED\n");
         return 0;

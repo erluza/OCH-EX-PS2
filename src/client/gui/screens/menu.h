@@ -33,12 +33,10 @@ struct MenuState {
     char newWorldName[64];
     char newWorldSeed[64];
 
-    // Generic OSK buffer for the Multiplayer / Direct-Connect address fields.
-    char oskServerText[128];
-
     bool findSeedPending;
 
     char statusMsg[128];
+    char oskServerText[128];
 };
 
 void drawRect(float x, float y, float w, float h, unsigned int color);
@@ -74,8 +72,9 @@ enum OskTarget {
     OSK_TARGET_BOOK       = 16,
     OSK_TARGET_PLAYER     = 32,
     OSK_TARGET_RENAME     = 64,
-    OSK_TARGET_SERVER     = 128,
-    OSK_TARGET_CHAT       = 256,
+    OSK_TARGET_GUEST      = 128,
+    OSK_TARGET_SERVER     = 256,
+    OSK_TARGET_CHAT       = 512,
 };
 void startOsk(int target, const char* desc, const char* intext, int maxLen = 64, int caret = -1);
 
@@ -98,8 +97,8 @@ struct ButtonHint { ButtonIcon icon; unsigned int btn; const char* label; };
 
 #define UI_HINT_GAP 2.0f
 #if defined(PLATFORM_PS2)
-// Heritage's legacy hint row sits on the same line everywhere:
-// legacyHintRowY(256) = 232/256 of the canvas, text scaled 0.85 inside the row.
+// Heritage's legacy hint row sits at legacyHintRowY(256) = 232/256 of the
+// canvas (~247 on the 272-tall frame), with text scaled 0.85 inside the row.
 #define UI_HINTS_Y  247.0f
 #else
 #define UI_HINTS_Y  (272.0f - 15.0f * UI_HINT_S - UI_HINT_GAP)
@@ -151,6 +150,9 @@ unsigned int optionsValueSig();
 
 extern bool g_craftOpen;
 void craftOpen(int craftingSize);
+int  menuOskPlayer();
+void craftAtTable(int x, int y, int z);
+bool craftTableStillThere();
 
 extern bool g_uiParentIsInventory;
 
@@ -174,9 +176,6 @@ void inBedRenderFade(MenuState& s);
 
 extern bool g_deadScreen;
 void deadScreenOpen();
-
-// In-game chat OSK result (implemented in client/player/player.cpp).
-void gameChatSubmit(const char* text);
 
 void closeGameScreens();
 

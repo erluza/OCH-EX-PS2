@@ -46,7 +46,9 @@ public:
     struct HeapAllocScope { HeapAllocScope(); ~HeapAllocScope(); };
     static bool allocatingOnHeap();
 
-    static const unsigned ENTITY_SLOT = 2688;
+    // 2704 (was 2688): Wolf measures 2696 bytes on PSP and failed the
+    // entity_factory pool-fit static_assert, breaking the PSP build.
+    static const unsigned ENTITY_SLOT = 2704;
     static bool  hasFreeSlot();
     static int   freeSlots();
     static void* operator new(size_t n);

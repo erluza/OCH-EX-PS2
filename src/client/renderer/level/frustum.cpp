@@ -1,9 +1,12 @@
+#include "world/level/level.h"
+#include "world/entity/local_player.h"
 #include "render/render_manager.h"
 #include "util/mat4.h"
 #include "client/renderer/level/frustum.h"
 #include <math.h>
 
 static float g_frustum[6][4];
+float g_frustumEye[3];
 
 static void normalizePlane(int side) {
     float* p = g_frustum[side];
@@ -19,6 +22,7 @@ void worldSetFrustumCamera(float, float, float, float, float, float,
     g_renderer.MatrixMode(Renderer::MATRIX_MODE_MODEL);
     mat4Mul(clip.m, proj.m, view.m);
     const float* c = (const float*)&clip;
+    mat4Eye(view.m, g_frustumEye);
 
     g_frustum[0][0]=c[3]-c[0];  g_frustum[0][1]=c[7]-c[4];  g_frustum[0][2]=c[11]-c[8];  g_frustum[0][3]=c[15]-c[12]; normalizePlane(0);
     g_frustum[1][0]=c[3]+c[0];  g_frustum[1][1]=c[7]+c[4];  g_frustum[1][2]=c[11]+c[8];  g_frustum[1][3]=c[15]+c[12]; normalizePlane(1);
@@ -86,7 +90,12 @@ bool leafCullBand(const ChunkMesh* c, int y0, int y1,
 
     static const float LEAF_NEAR = 28.0f;
     const float lx = c->cx - camX, lz = c->cz - camZ;
-    if (lx * lx + lz * lz >= LEAF_NEAR * LEAF_NEAR) return true;
+    bool near = lx * lx + lz * lz < LEAF_NEAR * LEAF_NEAR;
+    for (int i = 0; i < g_level.playerCount && g_level.playerCount > 1; i++) {
+        const float x = c->cx - g_level.players[i]->x, z = c->cz - g_level.players[i]->z;
+        near = near || x * x + z * z < LEAF_NEAR * LEAF_NEAR;
+    }
+    if (!near) return true;
 #endif
 
     return !(g_fancyLeaves && fancyGraphics);

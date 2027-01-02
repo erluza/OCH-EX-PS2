@@ -67,6 +67,7 @@ struct RemoteClientStats {
     int block_changes_failed{0};
     int dig_packets{0};        // C07 sent
     int place_packets{0};      // C08 sent
+    int transaction_rejections{0}; // S32 accepted=false for a known window
     bool has_anchor{false};
     double anchor_x{0.0};  // Protocol-47 position: feet coordinates.
     double anchor_y{0.0};
@@ -163,6 +164,21 @@ public:
                            std::uint8_t button, std::uint8_t mode,
                            const proto47::SlotData& clicked = {});
 
+    // Sends C11 Enchant Item (option 0..2) for an open enchanting table.
+    void send_enchant_item(std::uint8_t window_id, std::uint8_t option);
+
+    // Sends a C17 string plugin message (used by 1.8 MC|ItemName).
+    void send_plugin_message_string(std::string_view channel, std::string_view value);
+
+    // Sends the 1.8 anvil rename through the MC|ItemName plugin channel.
+    void send_anvil_item_name(std::string_view name);
+
+    // Sends the 1.8 beacon effect selection through MC|Beacon.
+    void send_beacon_effects(std::int32_t primary, std::int32_t secondary);
+
+    // Sends the 1.8 villager trade selection through MC|TrSel.
+    void send_select_trade(std::int32_t trade_index);
+
     // Sends C0B Entity Action.
     void send_entity_action(std::int32_t action, std::int32_t aux_data = 0);
 
@@ -171,6 +187,7 @@ public:
     bool pop_chat(std::string* out);
     bool take_health(proto47::UpdateHealthPacket* out);
     bool take_respawn();
+    bool take_transaction_reject(std::uint8_t* window_id = nullptr);
     bool take_time(proto47::TimeUpdatePacket* out);
     bool take_experience(proto47::SetExperiencePacket* out);
     bool take_abilities(proto47::PlayerAbilitiesPacket* out);
@@ -178,9 +195,15 @@ public:
     bool pop_set_slot(proto47::SetSlotPacket* out);
     bool take_held_item_change(std::uint8_t* out);
     bool take_game_state(proto47::ChangeGameStatePacket* out);
+    bool take_open_window(proto47::OpenWindowPacket* out);
+    bool take_close_window(std::uint8_t* window_id);
+    bool pop_window_property(proto47::WindowPropertyPacket* out);
+    bool take_trade_list(proto47::TradeListPacket* out);
 
     std::uint8_t active_window_id() const { return active_window_id_; }
     std::uint8_t active_window_slots() const { return active_window_slots_; }
+    const char* active_window_type() const { return active_window_type_.c_str(); }
+    const char* active_window_title() const { return active_window_title_.c_str(); }
     const RemoteClientStats& stats() const { return stats_; }
 
     void disconnect();
@@ -218,6 +241,8 @@ private:
     proto47::UpdateHealthPacket pending_health_{};
     bool health_dirty_{false};
     bool respawn_pending_{false};
+    bool transaction_reject_dirty_{false};
+    std::uint8_t transaction_reject_window_{0};
     proto47::TimeUpdatePacket pending_time_{};
     bool time_dirty_{false};
     proto47::SetExperiencePacket pending_xp_{};
@@ -226,17 +251,30 @@ private:
     bool abilities_dirty_{false};
     proto47::WindowItemsPacket pending_window_items_{};
     bool window_items_dirty_{false};
+    proto47::TradeListPacket pending_trade_list_{};
+    bool trade_list_dirty_{false};
     std::vector<proto47::SetSlotPacket> slot_queue_{};
     std::uint8_t pending_held_slot_{0};
     bool held_slot_dirty_{false};
     proto47::ChangeGameStatePacket pending_game_state_{};
     bool game_state_dirty_{false};
+    proto47::OpenWindowPacket pending_open_window_{};
+    bool open_window_dirty_{false};
+    std::uint8_t pending_close_window_id_{0};
+    bool close_window_dirty_{false};
+    std::vector<proto47::WindowPropertyPacket> window_property_queue_{};
 
     std::unordered_map<std::int32_t, ::Entity*> remote_entities_{};
     std::unordered_map<std::string, std::string> remote_player_names_{};
     std::uint8_t active_window_id_{0};
     std::uint8_t active_window_slots_{0};
-    std::int16_t next_action_id_{1};
+    std::string active_window_type_{};
+    std::string active_window_title_{};
+    // Protocol 47 keeps an independent click-transaction counter per window.
+    // Index is the unsigned wire window id (0..255); 0 means "not used yet"
+    // and the first generated action id is 1. The wire field is a signed short,
+    // but the counter itself wraps as an unsigned 16-bit value.
+    std::uint16_t next_action_id_[256]{};
     void clear_remote_entities();
     void handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt);
     void handle_spawn_object(World* world, const proto47::SpawnObjectPacket& pkt);
@@ -250,6 +288,7 @@ private:
     void handle_entity_look_rel_move(const proto47::EntityLookRelMovePacket& pkt);
     void handle_entity_head_look(const proto47::EntityHeadLookPacket& pkt);
     void handle_entity_status(const proto47::EntityStatusPacket& pkt);
+    void handle_entity_metadata(const proto47::EntityMetadataPacket& pkt);
     void handle_destroy_entities(const proto47::DestroyEntitiesPacket& pkt);
     void handle_player_list_item(const proto47::PlayerListItemPacket& pkt);
 };

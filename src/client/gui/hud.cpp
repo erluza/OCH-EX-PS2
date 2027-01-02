@@ -1,3 +1,4 @@
+#include "world/level/local_players.h"
 #include "util/prof.h"
 #include "render/render_manager.h"
 #include "platform/input.h"
@@ -86,7 +87,7 @@ static void bossTick(bool screenUp) {
         for (size_t i = 0; i < g_level.entities.size(); i++) {
             Entity* e = g_level.entities[i];
             const int type = e->getEntityTypeId();
-            if (e->removed || (type != EntityTypes::IdEnderDragon && type != EntityTypes::IdWitherBoss)) continue;
+            if (e->removed || (type != EntityTypes::IdEnderDragon && type != EntityTypes::IdWitherBoss) || dimAtX((int)e->x) != g_dimension) continue;
             s_bossLabel = type == EntityTypes::IdWitherBoss ? IDS_BOSS_WITHER_HEALTH : IDS_BOSS_ENDERDRAGON_HEALTH;
             Mob* d = (Mob*)e;
             s_bossHealth = (float)d->health / d->getMaxHealth();
@@ -125,6 +126,11 @@ void hudChatClear(void) {
     s_bossSlide = g_hudBossShift = 0.0f;
     for (int i = 0; i < CHAT_LINES; i++) { s_chat[i][0] = '\0'; s_chatTime[i] = 0.0f; }
     s_nowPlayingStart = -1.0f;
+}
+
+void hudChatForget(const char* start) {
+    for (int i = 0; i < CHAT_LINES; i++)
+        if (!strncmp(s_chat[i], start, strlen(start))) { s_chat[i][0] = '\0'; s_chatTime[i] = 0.0f; }
 }
 
 void hudSetNowPlaying(const char* recording) {
@@ -264,6 +270,7 @@ static const float k_H_HEALTH_HALF_WITHER_FLASH[4] = { LA_H_HEALTH_HALF_WITHER_F
 int g_gameTooltips = 1;
 float g_hudOpacity = 0.8f;
 static float s_lastSlotChange = -1.0e9f;
+PLAYER_STATE(s_lastSlotChange)
 
 static unsigned char hudAlphaFor(float base) {
     float o = hudOpacityCurve(base, gameSeconds() - s_lastSlotChange);
@@ -279,9 +286,13 @@ struct HudAlpha {
 };
 
 static int   s_lastSelSlot = -1;
+PLAYER_STATE(s_lastSelSlot)
 static short s_lastId      = 255;
+PLAYER_STATE(s_lastId)
 static unsigned char s_lastData = 255;
+PLAYER_STATE(s_lastData)
 static float s_nameDisplayStartTime = -1.0f;
+PLAYER_STATE(s_nameDisplayStartTime)
 
 static const unsigned int kWoolTint[16] = {
     0xFFFFFFFFu,
@@ -885,7 +896,11 @@ void hotbarDraw(MenuState& s) {
         void apply() {
             int sx, sy;
             g_renderer.UiSpare(&sx, &sy);
-            g_renderer.UiShift(0, sy > 16 ? sy - 16 : 0);
+            int up = 0;
+#if MAX_LOCAL_PLAYERS > 1
+            if (sx < 0) up = 10;
+#endif
+            g_renderer.UiShift(0, g_renderer.UiEdge(sy, 16) - up);
         }
         ~UiBottom() { g_renderer.UiShift(0, 0); }
     } uiBottom;
@@ -1129,7 +1144,7 @@ void hotbarDraw(MenuState& s) {
 #if defined(PLATFORM_ANDROID)
             struct UiTop {
                 UiBottom& b;
-                UiTop(UiBottom& u) : b(u) { int sx, sy; g_renderer.UiSpare(&sx, &sy); g_renderer.UiShift(0, sy > 16 ? -(sy - 16) : 0); }
+                UiTop(UiBottom& u) : b(u) { int sx, sy; g_renderer.UiSpare(&sx, &sy); g_renderer.UiShift(0, -g_renderer.UiEdge(sy, 16)); }
                 ~UiTop() { b.apply(); }
             } uiTop(uiBottom);
 #endif
@@ -1235,13 +1250,13 @@ void hotbarDraw(MenuState& s) {
             if (s_chatTime[i] > 0.0f && now - s_chatTime[i] <= CHAT_SHOW_S) ly += CHAT_STEP * CHAT_S;
         int sx, sy;
         g_renderer.UiSpare(&sx, &sy);
-        g_renderer.UiShift(sx > 16 ? -(sx - 16) : 0, sy > 16 ? -(sy - 16) : 0);
+        g_renderer.UiShift(-g_renderer.UiEdge(sx, 16), -g_renderer.UiEdge(sy, 16));
 #else
         float ly = (lce ? lceNameTop : barY - 18.0f * HUD_NAME_S) - 10.0f;
-#if defined(PLATFORM_TV)
+#if defined(PLATFORM_TV) || defined(PLATFORM_PC)
         int sx, sy;
         g_renderer.UiSpare(&sx, &sy);
-        g_renderer.UiShift(-sx, sy > 16 ? sy - 16 : 0);
+        g_renderer.UiShift(-sx, g_renderer.UiEdge(sy, 16));
 #endif
         if (s_nowPlayingStart >= 0.0f) ly -= 10.0f * (lce ? lceNameS : HUD_NAME_S);
 #endif
@@ -1265,7 +1280,7 @@ void hotbarDraw(MenuState& s) {
                                0x00FFFFFFu | ((unsigned int)alpha << 24), CHAT_S);
             ly -= CHAT_STEP * CHAT_S;
         }
-#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS) || defined(PLATFORM_TV)
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS) || defined(PLATFORM_TV) || defined(PLATFORM_PC)
         uiBottom.apply();
 #endif
     }
@@ -1291,10 +1306,11 @@ void hotbarDraw(MenuState& s) {
         if (lce) {
             textureBind(&s.guiAtlas);
 
-#if defined(PLATFORM_ANDROID) || !(defined(PLATFORM_PC) || defined(PLATFORM_TV) || defined(PLATFORM_3DS))
-            const bool big = false;
+#if MAX_LOCAL_PLAYERS > 1
+            extern int g_largeCrosshair[2];
+            const bool big = g_largeCrosshair[g_level.playerCount > 1] != 0;
 #else
-            const bool big = g_hudStyle != HUD_SIZE_1;
+            const bool big = false;
 #endif
             if (big) spriteDraw(&s.guiAtlas, 225.0f, 121.0f, 30.0f, 30.0f, LA_H_CROSSHAIR, chTint);
             else spriteDraw(&s.guiAtlas, 232.0f, 128.0f, 15.0f, 15.0f, LA_H_CROSSHAIR, chTint);
@@ -1355,7 +1371,7 @@ void hotbarDraw(MenuState& s) {
             {
                 int sx, sy;
                 g_renderer.UiSpare(&sx, &sy);
-                g_renderer.UiShift(0, sy > 16 ? -(sy - 16) : 0);
+                g_renderer.UiShift(0, -g_renderer.UiEdge(sy, 16));
             }
             const unsigned int ba = 255u;
             const unsigned int btint = (ba << 24) | 0x00FFFFFFu;
@@ -1486,7 +1502,7 @@ void gameHintsDraw(MenuState& s) {
     HintDepthOff depthOff;
 
     extern bool g_photoPending;
-    if (g_photoPending) return;
+    if (g_photoPending || menuOskPlayer() >= 0) return;
     extern bool g_paused, g_deadScreen, g_optionsOpen, g_endPoemOpen, g_gameInfoOpen;
     if (g_paused || g_deadScreen || g_endPoemOpen || g_signEditing || g_gameInfoOpen) return;
 
@@ -1541,7 +1557,9 @@ void gameHintsDraw(MenuState& s) {
 #endif
 #if defined(PLATFORM_3DS)
         static CrosshairTarget t;
+        PLAYER_STATE(t)
         static unsigned int asked = 0;
+        PLAYER_STATE(asked)
         if (g_renderer.FrameId() - asked >= 4) { asked = g_renderer.FrameId(); t = gameModeCrosshairTarget(); }
 #else
         CrosshairTarget t = gameModeCrosshairTarget();

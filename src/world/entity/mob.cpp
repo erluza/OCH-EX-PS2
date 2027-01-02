@@ -23,6 +23,20 @@ float mobAiRange() {
     extern float g_viewDist;
     return (g_viewDist <= 16.0f) ? 32.0f : 48.0f;
 }
+
+bool mobSeenToTheEdge(const Entity* e) {
+#if defined(PLATFORM_PS2) || defined(PLATFORM_GC)
+    (void)e;
+    return false;
+#else
+#if defined(PLATFORM_PSP)
+    extern int g_lowMemPsp;
+    if (g_lowMemPsp) return false;
+#endif
+    const int id = e->getEntityTypeId();
+    return id == EntityTypes::IdGhast || id == EntityTypes::IdEnderDragon;
+#endif
+}
 #include "client/player/player_state.h"
 #include "nbt/compound_tag.h"
 #include "nbt/list_tag.h"
@@ -551,10 +565,11 @@ void Mob::tickDeath() {
 
 void Mob::checkDespawn() {
     if (persistenceRequired) { noActionTime = 0; return; }
-    if (!level->player) return;
-    float pdx = level->player->x - x;
-    float pdy = level->player->y - y;
-    float pdz = level->player->z - z;
+    const LocalPlayer* p = level->nearestPlayer(x, y, z);
+    if (!p) return;
+    float pdx = p->x - x;
+    float pdy = p->y - y;
+    float pdz = p->z - z;
     float sd = pdx * pdx + pdy * pdy + pdz * pdz;
     bool removeIfFar = removeWhenFarAway();
     if (removeIfFar && sd > 96.0f * 96.0f) { remove(); return; }
@@ -586,7 +601,8 @@ void Mob::tickExtraWandering(Level* level) {
             next = e->entityId;
 
             dir = (next + s_extraTicks / EXTRA_WANDER_TICKS) & 3;
-            const float dx = level->player ? e->x - level->player->x : 0, dz = level->player ? e->z - level->player->z : 0;
+            const LocalPlayer* p = level->nearestPlayer(e->x, e->y, e->z);
+            const float dx = p ? e->x - p->x : 0, dz = p ? e->z - p->z : 0;
             if (dx * dx + dz * dz > 64.0f * 64.0f) dir = (dx > 0) | (dz > 0) << 1;
         }
         if (next == 0x7FFFFFFF) { wrap++; last = -1; continue; }
@@ -624,13 +640,14 @@ void Mob::updateAi() {
     if (removed) return;
     xxa = 0; yya = 0;
 
-    if (lookTime <= 0 && level->player && sharedRandom.nextFloat() < 0.02f) {
-        float dx = level->player->x - x, dz = level->player->z - z;
+    const LocalPlayer* p = level->nearestPlayer(x, y, z);
+    if (lookTime <= 0 && p && sharedRandom.nextFloat() < 0.02f) {
+        float dx = p->x - x, dz = p->z - z;
         if (dx * dx + dz * dz < 64.0f) lookTime = 10 + sharedRandom.nextInt(20);
     }
-    if (lookTime > 0 && level->player) {
+    if (lookTime > 0 && p) {
         lookTime--;
-        float dx = level->player->x - x, dz = level->player->z - z;
+        float dx = p->x - x, dz = p->z - z;
         float want = atan2f(dz, dx) * MOB_RADDEG - 90.0f;
         float diff = want - yRot;
         while (diff < -180.0f) diff += 360.0f;
@@ -662,9 +679,12 @@ void Mob::aiStep() {
     if (noJumpDelay > 0) noJumpDelay--;
 
     bool farAway = false;
-    if (level->player) {
-        float ddx = x - level->player->x, ddy = y - level->player->y, ddz = z - level->player->z;
-        farAway = (ddx * ddx + ddy * ddy + ddz * ddz) > (mobAiRange() * mobAiRange())
+    if (const LocalPlayer* p = level->nearestPlayer(x, y, z)) {
+        float ddx = x - p->x, ddy = y - p->y, ddz = z - p->z;
+        float range = mobAiRange();
+        extern float g_viewDist;
+        if (mobSeenToTheEdge(this)) range = fmaxf(range, g_viewDist * 1.5f + 8.0f);
+        farAway = (ddx * ddx + ddy * ddy + ddz * ddz) > range * range
                   && extraWanderQuadrant() < 0;
     }
 
@@ -720,8 +740,8 @@ void Mob::aiStep() {
         for (unsigned int i = 0; i < nearby.size(); i++)
             if (nearby[i] && nearby[i]->isPushable()) nearby[i]->push(this);
 
-        if (level->player) {
-            Entity* p = level->player;
+        for (int i = 0; i < level->playerCount; i++) {
+            Entity* p = level->players[i];
             if (region.intersects(p->bb.x0, p->bb.y0, p->bb.z0, p->bb.x1, p->bb.y1, p->bb.z1))
                 p->push(this);
         }
@@ -810,6 +830,14 @@ void Mob::tick() {
 
 bool Mob::hurt(const DamageSource& source, int dmg) {
     if (level->isClientSide) return false;
+    {
+        extern bool g_remoteWorld;
+        // Remote copies are server-authoritative (mirrors the aiStep
+        // guard): local combat must not damage/kill them, spawn local
+        // drops/XP, or let the death sweep delete them under the
+        // client-sync entity map.
+        if (g_remoteWorld && level && this != level->player) return false;
+    }
     noActionTime = 0;
     if (health <= 0) return false;
     if (source.isFire() && hasEffect(MobEffect::FIRE_RESISTANCE)) return false;
@@ -831,7 +859,7 @@ bool Mob::hurt(const DamageSource& source, int dmg) {
     Entity* sourceEntity = source.getEntity();
     if (Entity* by = sourceEntity) {
         if (by->isMob()) setLastHurtByMob((Mob*)by);
-        if (by == (Entity*)level->player) lastHurtByPlayerTime = 60;
+        if (level->isLocalPlayer(by)) lastHurtByPlayerTime = 60;
         else if (by->getEntityTypeId() == EntityTypes::IdWolf && ((TamableAnimal*)by)->isTame())
             lastHurtByPlayerTime = 60;
     }

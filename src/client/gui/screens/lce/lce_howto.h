@@ -1,5 +1,6 @@
 
 #pragma once
+#include "world/level/local_players.h"
 #if defined(PLATFORM_ANDROID)
 #define PACKS_IN "games/com.mcoldgen/"
 #else
@@ -15,6 +16,60 @@ struct LceHowToTopic {
 
 static const LceHowToTopic kLceHowTo[] = {
     { "What's New",
+      "\010Old-Gen Edition 2.2.1\013\n"
+      "\n"
+      "- Hearts, the experience bar and item numbers no longer vanish for a moment on the Xbox.\n"
+      "\n"
+      "- Parts of the world no longer vanish while you stand in a Nether Portal or have Nausea.\n"
+      "\n"
+      "- What you build no longer goes missing when the memory card or USB drive fails for a moment.\n"
+#if defined(PLATFORM_PS2)
+      "\n"
+      "- An internal hard drive no longer keeps the game from starting from a USB drive.\n"
+#endif
+#if defined(PLATFORM_3DS)
+      "\n"
+      "- The game no longer starts with a black screen on a system that has been on for more than half an hour.\n"
+#endif
+      "\n"
+      "- You no longer wake up inside the ground or on the roof after you die.\n"
+      "\n"
+      "- Less stutter when many mobs are after you.\n"
+      "\n"
+      "- Zombie Pigmen leave you alone until you hit one of them.\n"
+#if !defined(PLATFORM_PS2) && !defined(PLATFORM_GC)
+      "\n"
+#if defined(PLATFORM_PSP)
+      "- On the PSP-2000 and newer, Ghasts and the Ender Dragon can be seen as far as the View Distance goes.\n"
+#else
+      "- Ghasts and the Ender Dragon can be seen as far as the View Distance goes.\n"
+#endif
+#endif
+      "\n"
+      "- Distance Fog is thinner and can be turned off. Versions with split screen also have a setting for a smaller crosshair.\n"
+      "\n"
+      "- In split screen, blocks broken far from the other player disappear at once, and the chat says who joined and who left.\n"
+#if MAX_LOCAL_PLAYERS > 1
+      "\n"
+      "- Split screen runs faster when the two players are apart, most of all on the PlayStation 2.\n"
+#endif
+      "\n"
+      "- With Vertical Split Screen, the button prompts at the bottom are no longer cut off.\n"
+      "\n"
+      "- On the PlayStation 2, View Distance goes up to Normal. On Android, keep a finger on the screen to throw snowballs, eggs and ender pearls.\n"
+      "\n"
+      "\010Old-Gen Edition 2.2.0\013\n"
+      "\n"
+      "- Split screen for two players on PlayStation 2, Wii, GameCube, Xbox and PC. Press START on the second controller in a world to join.\n"
+      "\n"
+      "- Each player has a name, an inventory and an Ender Chest of their own, and can go to the Nether or The End alone.\n"
+      "\n"
+      "- Mobs are drawn much faster on the PlayStation 2.\n"
+      "\n"
+      "- On the PSP, caves you cannot see are no longer drawn, so looking down is faster.\n"
+      "\n"
+      "- Placing torches and breaking blocks takes less time, most of all on the Nintendo 3DS and the GameCube.\n"
+      "\n"
       "\010Old-Gen Edition 2.1.4\013\n"
       "\n"
       "- The PlayStation 2 no longer looks for an SD card adapter while you play from USB or a hard drive, which held up the controls. Its menu background no longer goes missing after you leave a world.\n"

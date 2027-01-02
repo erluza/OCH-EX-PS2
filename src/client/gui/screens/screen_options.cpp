@@ -6,6 +6,7 @@
 
 #include "platform/dialog.h"
 #include "platform/platform.h"
+#include "world/level/local_players.h"
 #include "client/gui/screens/menu.h"
 #include "platform/audio/sound.h"
 #include "client/gui/game_hints.h"
@@ -38,7 +39,7 @@ struct OptionRowDef {
 };
 
 #define OPT_CATEGORIES 4
-#define OPT_MAX_ROWS   18
+#define OPT_MAX_ROWS   20
 
 static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
     {
@@ -79,6 +80,12 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
         { 0,           "GUI Size",              {0, 0, 0, 0}, 11, 0, true, 0, 10 },
 #elif defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
         { 0,           "GUI Size",              {"Normal", "Large", 0, 0}, 2, 1 },
+#endif
+#if MAX_LOCAL_PLAYERS > 1
+
+        { 0,           "Large Crosshair",       {"Off", "On", 0, 0}, 2, 1 },
+        { 0,           "Large Split Crosshair", {"Off", "On", 0, 0}, 2, 0 },
+        { 0,           "Vertical Split Screen", {"Off", "On", 0, 0}, 2, 0 },
 #endif
     },
     {
@@ -173,7 +180,7 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 
         { 0,              "Bedrock Fog", {"Off", "On", 0, 0}, 2, 0 },
 
-        { 0,              "Fog",         {0, 0, 0, 0}, 11, 0, true, 0, 10 },
+        { 0,              "Distance Fog", {0, 0, 0, 0}, 12, 1, true, -10, 10 },
 #if defined(PLATFORM_TV)
 #if defined(PLATFORM_PS2)
 
@@ -209,14 +216,19 @@ static const OptionRowDef g_optionRows[OPT_CATEGORIES][OPT_MAX_ROWS] = {
 };
 
 #if defined(PLATFORM_PS2)
-// PS2: local Game/Graphics counts ({15, ..., 15}) with upstream's extra
-// Input row (Auto Swim): Sens, Dead Zone, Auto Jump, Japanese Layout,
-// Control Scheme, Auto Swim.
-static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 15, 9 };
+// PS2 counts after the upstream 2.2.1 merge. Game has the 15 Heritage rows
+// (Difficulty..Hints) plus the 3 MAX_LOCAL_PLAYERS split/crosshair rows
+// (Large Crosshair, Large Split Crosshair, Vertical Split Screen) appended
+// at indices 15..17; optionsApply() reads those relative to count-1.
+// Input is 6 (Sens, Dead Zone, Auto Jump, Japanese Layout, Scheme, Auto Swim),
+// Graphics 15, Audio 9. GUI Size stays excluded on PS2.
+static const int g_optionRowCount[OPT_CATEGORIES] = { 18, 6, 15, 9 };
 #elif defined(PLATFORM_WII) || defined(PLATFORM_XBOX)
-static const int g_optionRowCount[OPT_CATEGORIES] = { 16, 6, 15, 9 };
+static const int g_optionRowCount[OPT_CATEGORIES] = { 19, 6, 15, 9 };
 #elif defined(PLATFORM_ANDROID)
 static const int g_optionRowCount[OPT_CATEGORIES] = { 17, 12, 12, 9 };
+#elif MAX_LOCAL_PLAYERS > 1
+static const int g_optionRowCount[OPT_CATEGORIES] = { 18, 6, 12, 9 };
 #else
 static const int g_optionRowCount[OPT_CATEGORIES] = { 15, 6, 12, 9 };
 #endif
@@ -253,6 +265,8 @@ extern int   g_hideGui;
 extern float g_hudOpacity;
 extern int   g_particles;
 extern int   g_gameTooltips;
+int g_largeCrosshair[2] = { 1, 0 };
+int g_splitVertical = 0;
 extern int   g_displayHand;
 extern int   g_skinAnim;
 extern float g_analogDeadzone;
@@ -328,7 +342,7 @@ static const int   kSquareChunks[3] = { 2, 3, 4 };
 int g_squareChunks = 3;
 extern int g_lowMemPsp;
 
-#if defined(PLATFORM_GC)
+#if defined(PLATFORM_GC) || defined(PLATFORM_PS2)
 static int renderDistChoices() { return RENDER_DIST_RUNGS; }
 #else
 static int renderDistChoices() { return g_lowMemPsp ? 2 : RENDER_DIST_RUNGS; }
@@ -341,7 +355,9 @@ static bool fancyLeavesFit() { return true; }
 static bool fancyLeavesFit() { return !g_lowMemPsp || chunkMeshPoolBytes() >= (6u << 20); }
 #endif
 
-#if (defined(PLATFORM_TV) && !defined(PLATFORM_GC)) || defined(PLATFORM_PC)
+#if defined(PLATFORM_PS2)
+static bool fancyFits(int rd) { return rd < 2; }
+#elif (defined(PLATFORM_TV) && !defined(PLATFORM_GC)) || defined(PLATFORM_PC)
 static bool fancyFits(int) { return true; }
 #else
 static bool fancyFits(int rd) { return !g_lowMemPsp || rd == 0; }
@@ -390,9 +406,54 @@ static const struct { const char* label; int* value; int def; } kPageSettings[] 
 };
 #define PAGE_SETTINGS (int)(sizeof(kPageSettings) / sizeof(kPageSettings[0]))
 
-void optionsSetInvertLook(int on) { g_invertY  = on ? 1 : 0; }
-void optionsSetSouthpaw(int on)   { g_southpaw = on ? 1 : 0; }
-void optionsSetFineAim(int on)    { g_fineAim  = on ? 1 : 0; }
+#if MAX_LOCAL_PLAYERS > 1
+static int s_guest[PAGE_SETTINGS + 1] = { 0, 0, 1, 0 };
+static bool guestNow() { return currentPlayerSlot() > 0; }
+#endif
+static void pageKeep() {
+#if MAX_LOCAL_PLAYERS > 1
+    if (guestNow()) for (int i = 0; i < PAGE_SETTINGS; i++) s_guest[i] = *kPageSettings[i].value;
+#endif
+    optionsSaveLater();
+}
+void optionsSetInvertLook(int on) { g_invertY  = on ? 1 : 0; pageKeep(); }
+void optionsSetSouthpaw(int on)   { g_southpaw = on ? 1 : 0; pageKeep(); }
+void optionsSetFineAim(int on)    { g_fineAim  = on ? 1 : 0; pageKeep(); }
+
+static void applyScheme(int pos) {
+    const int* listed;
+    const int n = controlSchemeListed(&listed);
+    if (pos < 0 || pos >= n) pos = 0;
+    g_controlScheme = listed[pos];
+#if defined(SCHEME_STICK)
+    extern int g_wiiRemoteMap;
+    g_wiiRemoteMap = g_controlScheme >= SCHEME_STICK ? g_controlScheme - SCHEME_STICK + 1 : 0;
+#endif
+}
+#if MAX_LOCAL_PLAYERS > 1
+
+void optionsFpsCap(bool two) {
+#if defined(PLATFORM_TV)
+    g_fpsCap30 = two || !g_optionValueIdx[CAT_GRAPHICS][ROW_FPSCAP30];
+#endif
+}
+
+#if defined(PLATFORM_PC)
+static const int RENDER_DIST_TWO = 3;
+#else
+static const int RENDER_DIST_TWO = 1;
+#endif
+void optionsViewDist(bool two) {
+    int rd = g_optionValueIdx[CAT_GRAPHICS][ROW_RENDERDIST];
+    if (two && rd > RENDER_DIST_TWO) rd = RENDER_DIST_TWO;
+    g_viewDist = kRenderDist[rd];
+    g_squareChunks = kSquareChunks[rd];
+}
+void optionsGuestApply() {
+    for (int i = 0; i < PAGE_SETTINGS; i++) *kPageSettings[i].value = s_guest[i];
+    applyScheme(s_guest[PAGE_SETTINGS]);
+}
+#endif
 
 unsigned int optionsValueSig() {
     unsigned int h = 2166136261u;
@@ -431,6 +492,12 @@ static void optionsApply() {
     extern bool g_guiLarge;
     g_guiLarge = g_optionValueIdx[CAT_GAME][15] != 0;
 #endif
+#if MAX_LOCAL_PLAYERS > 1
+    const int* last = &g_optionValueIdx[CAT_GAME][g_optionRowCount[CAT_GAME] - 1];
+    g_splitVertical = last[0];
+    g_largeCrosshair[1] = last[-1];
+    g_largeCrosshair[0] = last[-2];
+#endif
 #if defined(PLATFORM_ANDROID)
     extern int g_pocketHud;
     g_pocketHud = g_optionValueIdx[CAT_GAME][15];
@@ -462,7 +529,7 @@ static void optionsApply() {
     g_fpsCap30     = !g_optionValueIdx[CAT_GRAPHICS][ROW_FPSCAP30];
     g_bedrockFog   = g_optionValueIdx[CAT_GRAPHICS][ROW_BEDROCKFOG] != 0;
     extern float g_fogAmount;
-    g_fogAmount    = g_optionValueIdx[CAT_GRAPHICS][ROW_FOG] / 10.0f;
+    g_fogAmount    = (g_optionValueIdx[CAT_GRAPHICS][ROW_FOG] - 1) * 0.035f;
 #if defined(PLATFORM_PS2)
     renderPs2SetWidescreen(g_optionValueIdx[CAT_GRAPHICS][ROW_WIDESCREEN] != 0);
     renderPs2SetProgressive(g_optionValueIdx[CAT_GRAPHICS][ROW_PROGRESSIVE] != 0);
@@ -478,17 +545,10 @@ static void optionsApply() {
         soundSetCategoryVolume(c, g_optionValueIdx[CAT_AUDIO][ROW_CATVOL0 + c] / 10.0f);
 
     g_sensitivity = g_optionValueIdx[CAT_CONTROLS][ROW_SENS] / 10.0f;
-    {
-        const int* listed;
-        const int n = controlSchemeListed(&listed);
-        int pos = g_optionValueIdx[CAT_CONTROLS][ROW_SCHEME];
-        if (pos < 0 || pos >= n) pos = 0;
-        g_controlScheme = listed[pos];
-#if defined(SCHEME_STICK)
-        extern int g_wiiRemoteMap;
-        g_wiiRemoteMap = g_controlScheme >= SCHEME_STICK ? g_controlScheme - SCHEME_STICK + 1 : 0;
+#if MAX_LOCAL_PLAYERS > 1
+    if (!guestNow())
 #endif
-    }
+        applyScheme(g_optionValueIdx[CAT_CONTROLS][ROW_SCHEME]);
 
     g_analogDeadzone = g_optionValueIdx[CAT_CONTROLS][ROW_DEADZONE] * 0.05f;
     int tp = g_optionValueIdx[CAT_GAME][ROW_THIRDPERSON];
@@ -605,8 +665,12 @@ void optionsSetControlScheme(int scheme) {
     const int n = controlSchemeListed(&listed);
     for (int pos = 0; pos < n; pos++)
         if (listed[pos] == scheme) {
+#if MAX_LOCAL_PLAYERS > 1
+            if (guestNow()) { s_guest[PAGE_SETTINGS] = pos; applyScheme(pos); pageKeep(); return; }
+#endif
             g_optionValueIdx[CAT_CONTROLS][ROW_SCHEME] = pos;
             optionsApply();
+            pageKeep();
             return;
         }
 }
@@ -617,6 +681,9 @@ static bool s_saveLater = false;
 void optionsSaveLater() { s_saveLater = true; }
 void optionsFlush() { if (s_saveLater) optionsSave(); }
 void optionsSave() {
+#if MAX_LOCAL_PLAYERS > 1
+    if (guestNow()) { s_saveLater = true; return; }
+#endif
     s_saveLater = false;
     PowerHold hold;
 #if defined(PLATFORM_GC)
@@ -654,6 +721,11 @@ void optionsSave() {
         fprintf(f, "Achievements=%s\n", ach);
     }
     fprintf(f, "Skin=%s\n", skinOptionGet());
+#if MAX_LOCAL_PLAYERS > 1
+    for (int i = 0; i <= PAGE_SETTINGS; i++)
+        fprintf(f, "P2 %s=%d\n", i < PAGE_SETTINGS ? kPageSettings[i].label : "Layout", s_guest[i]);
+    fprintf(f, "P2 Skin=%s\n", skinGuestOptionGet());
+#endif
 #if defined(PLATFORM_ANDROID)
     char lay[128];
     touchLayoutGet(lay, sizeof lay);
@@ -662,6 +734,9 @@ void optionsSave() {
     // The Multiplayer screen can edit this on every platform; keep the profile
     // name in options even where the legacy Settings page hides its row.
     fprintf(f, "PlayerName=%s\n", g_playerName);
+#if MAX_LOCAL_PLAYERS > 1
+    fprintf(f, "GuestName=%s\n", g_guestName);
+#endif
     {
         char favs[SKIN_MAX_FAVORITES * 96];
         skinFavoritesOptionGet(favs, sizeof(favs));
@@ -686,6 +761,9 @@ void optionsLoad() {
         char line[1100];
         while (fgets(line, sizeof(line), f)) {
             if (strncmp(line, "PlayerName=", 11) == 0) { playerNameSet(line + 11); continue; }
+#if MAX_LOCAL_PLAYERS > 1
+            if (strncmp(line, "GuestName=", 10) == 0) { guestNameSet(line + 10); continue; }
+#endif
             char* eq = strrchr(line, '=');
             if (!eq) continue;
             *eq = '\0';
@@ -697,7 +775,17 @@ void optionsLoad() {
             if (strcmp(line, "TutorialCompletion") == 0) { hintsCompletionSet(eq + 1); continue; }
             if (strcmp(line, "Achievements") == 0) { achievementsOptionSet(eq + 1); continue; }
             int val = atoi(eq + 1);
+#if MAX_LOCAL_PLAYERS > 1
+            if (strcmp(line, "P2 Skin") == 0) { skinGuestOptionSet(eq + 1); continue; }
+            if (strncmp(line, "P2 ", 3) == 0) {
+                for (int i = 0; i <= PAGE_SETTINGS; i++)
+                    if (strcmp(line + 3, i < PAGE_SETTINGS ? kPageSettings[i].label : "Layout") == 0)
+                        s_guest[i] = i < PAGE_SETTINGS ? val != 0 : val;
+                continue;
+            }
+#endif
             if (strcmp(line, "Sound Volume") == 0) strcpy(line, "Master");
+            if (strcmp(line, "Fog") == 0) { val = val > 0 ? 1 + val * 3 : 1; strcpy(line, "Distance Fog"); }
 
             if (strcmp(line, "Auto Save") == 0) {
                 static const int kFromAutoSave[5] = { 0, 1, 1, 1, 2 };
@@ -764,8 +852,7 @@ void optionSetIndex(int c, int r, int v) {
 void optionValueText(int c, int r, char* buf, int cap) {
     const OptionRowDef& d = g_optionRows[c][r];
     int v = g_optionValueIdx[c][r];
-
-    if (c == CAT_GRAPHICS && r == ROW_FOG && v == 0) snprintf(buf, cap, "Minimal");
+    if (c == CAT_GRAPHICS && r == ROW_FOG && v < 2) snprintf(buf, cap, v ? "Minimal" : "Off");
 #if defined(PLATFORM_ANDROID)
     else if (c == CAT_GAME && r == ROW_GUISIZE && v == 0) snprintf(buf, cap, "Auto");
 #endif

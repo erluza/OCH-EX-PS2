@@ -1,5 +1,6 @@
 
 #pragma once
+#include "world/level/local_players.h"
 
 enum {
     BTN_SELECT   = 0x000001,
@@ -30,6 +31,12 @@ struct InputPad {
 void inputInit();
 void inputRead(InputPad* pad);
 void inputPeek(InputPad* pad);
+#if MAX_LOCAL_PLAYERS > 1
+bool inputSecondPad();
+void inputPeekPlayer(int slot, InputPad* pad);
+#else
+static inline void inputPeekPlayer(int, InputPad* pad) { inputPeek(pad); }
+#endif
 #if defined(PLATFORM_PS2)
 void inputSticks(InputPad* pad);
 #else
@@ -47,6 +54,17 @@ struct InputPcExtra {
     bool toggleHud;
     bool toggleDebug;
     bool chatPressed;
+    bool dropPressed;
+
+    // Mouse edges/current state for container drag and middle-click clone.
+    bool mouseLeftDown;
+    bool mouseRightDown;
+    bool mouseMiddleDown;
+    bool mouseLeftPressed;
+    bool mouseRightPressed;
+    bool mouseMiddlePressed;
+    bool mouseLeftReleased;
+    bool mouseRightReleased;
 };
 void inputPcTake(InputPcExtra* out);
 
@@ -103,15 +121,15 @@ bool inputTouchActive();
 inline bool inputTouchLast() { return inputTouchActive(); }
 bool inputTouchMayBlock();
 bool inputTouchCrosshair();
-
-bool inputTouchFocusShown();
 void inputTouchHold(unsigned int btn);
 bool inputTouchPointer();
 bool inputTouchAiming();
 void inputTouchPick(float* yRot, float* xRot);
 #endif
 
-#if defined(PLATFORM_ANDROID)
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_3DS)
+
+bool inputTouchFocusShown();
 inline bool menuFocusShown(bool focused) { return focused && inputTouchFocusShown(); }
 #else
 inline bool menuFocusShown(bool focused) { return focused; }

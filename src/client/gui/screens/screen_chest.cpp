@@ -1,6 +1,9 @@
 
+#include "world/level/local_players.h"
 #include "client/achievements.h"
 #include <cmath>
+#include <cstdint>
+#include <string>
 
 #include "client/gui/screens/abstract_container_screen.h"
 #if defined(PLATFORM_3DS)
@@ -67,15 +70,25 @@ LARGE_GRIDS(kHopperLarge,
 #endif
 
 static Container* s_container = nullptr;
+PLAYER_STATE(s_container)
 static int s_size;
+PLAYER_STATE(s_size)
 static std::string s_title;
+static bool s_remote = false;
+static std::uint8_t s_remote_window_id = 0;
+static ItemInstance s_remote_slots[90];
+static int s_remote_slot_count = 0;
+PLAYER_STATE(s_title)
 
 static void containerDestroyed(Container* c) {
     if (c == s_container) s_container = nullptr;
+#if MAX_LOCAL_PLAYERS > 1
+    if (c == s_container_theirs.other) s_container_theirs.other = nullptr;
+#endif
 }
 
 struct LceChestScreen : LceContainerScreen {
-    const int size;
+    int size;
 
     LceChestScreen(const LceGrid* g, float w, float h, int n)
         : LceContainerScreen(w, h, g, 3, G_INV, G_USE, G_USE),
@@ -83,14 +96,38 @@ struct LceChestScreen : LceContainerScreen {
 
     void initMenu(ContainerMenu& m) { chestMenuInit(m, size); }
 
+    void remoteSetSlot(int slot, int blockId, int count, int damage) {
+        if (slot < 0) return;
+        if (slot < 90) {
+            if (blockId < 0 || count <= 0) s_remote_slots[slot].setNull();
+            else s_remote_slots[slot] = ItemInstance(static_cast<short>(blockId), static_cast<short>(count), static_cast<short>(damage));
+        }
+        if (slot >= menu.count) return;
+        if (blockId < 0 || count <= 0) { menu.slots[slot].setNull(); return; }
+        menu.slots[slot] = ItemInstance(static_cast<short>(blockId), static_cast<short>(count), static_cast<short>(damage));
+    }
+    void remoteClearContainerSlots(int n) {
+        if (n > menu.count) n = menu.count;
+        for (int i = 0; i < n; ++i) {
+            menu.slots[i].setNull();
+            if (i < 90) s_remote_slots[i].setNull();
+        }
+    }
+
     void setClosed() {
-        achievementsOnContainerClosed(s_container);
-        if (s_container) s_container->stopOpen();
+        if (!s_remote) {
+            achievementsOnContainerClosed(s_container);
+            if (s_container) s_container->stopOpen();
+        }
         s_container = nullptr;
+        s_remote = false;
+        s_remote_window_id = 0;
+        s_remote_slot_count = 0;
         g_chestOpen = false;
     }
 
     bool valid() {
+        if (s_remote) return g_chestOpen;
         if (!s_container) return false;
         if (s_container->getContainerSize() != s_size) return false;
         return s_container->stillValid(g_level.player);
@@ -105,6 +142,15 @@ struct LceChestScreen : LceContainerScreen {
     }
 
     void loadOwn() {
+        if (s_remote) {
+            const int n = s_remote_slot_count;
+            for (int i = 0; i < n && i < menu.count; ++i) {
+                menu.slots[i] = s_remote_slots[i];
+                if (menu.slots[i].isNull()) menu.slots[i].setNull();
+            }
+            return;
+        }
+        if (!s_container) return;
         const int n = s_container->getContainerSize();
         for (int i = 0; i < n; ++i) {
             ItemInstance* it = s_container->getItem(i);
@@ -113,6 +159,7 @@ struct LceChestScreen : LceContainerScreen {
         }
     }
     void writeOwn(int i) {
+        if (s_remote || !s_container) return;
         ItemInstance now = menu.slots[i];
         s_container->setItem(i, now.isNull() ? nullptr : &now);
     }
@@ -151,6 +198,7 @@ static LceChestScreen s_small(kSmall, 218.0f, 220.0f, 27);
 static LceChestScreen s_large(kLarge, 180.0f, 239.0f, 54);
 static LceChestScreen s_trap(kTrap, 220.0f, 237.0f, 9);
 static LceChestScreen s_hopper(kHopper, 220.0f, 193.0f, 5);
+PLAYER_STATE(s_small) PLAYER_STATE(s_large) PLAYER_STATE(s_trap) PLAYER_STATE(s_hopper)
 #if defined(PLATFORM_TV) && !defined(PLATFORM_PS2)
 static const struct ChestsLarge {
     ChestsLarge() {
@@ -174,12 +222,15 @@ void lceChestOpen(Container* c) {
     s_container = c;
     s_size = c->getContainerSize();
     s_title = c->getName();
+    s_remote = false;
+    s_remote_window_id = 0;
     c->startOpen();
     active().reopen();
     g_chestOpen = true;
 }
 
 bool g_chestOpen = false;
+PLAYER_STATE(g_chestOpen)
 
 void chestClose() {
     lceChestRemoved();
@@ -188,7 +239,45 @@ void chestClose() {
 
 void lceChestRemoved() {
     active().removed();
-    if (s_container) s_container->stopOpen();
+    if (!s_remote && s_container) s_container->stopOpen();
     s_container = nullptr;
+    s_remote = false;
+    s_remote_window_id = 0;
+    g_chestOpen = false;
+}
+
+void lceChestOpenRemote(const char* title, int slots, unsigned char windowId) {
+    s_container = nullptr;
+    s_remote = true;
+    s_remote_window_id = windowId;
+    s_size = slots;
+    s_title = title ? title : "Chest";
+    if (s_size != 27 && s_size != 54 && s_size != 9 && s_size != 5) {
+        if (s_size > 27) s_size = 54;
+        else if (s_size > 9) s_size = 27;
+        else if (s_size > 5) s_size = 9;
+        else s_size = 5;
+    }
+    s_remote_slot_count = s_size;
+    for (int i = 0; i < 90; ++i) s_remote_slots[i].setNull();
+    active().openAsBlockScreen();
+    g_chestOpen = true;
+}
+
+void lceChestRemoteClose(unsigned char windowId) {
+    if (!s_remote || s_remote_window_id != windowId) return;
+    lceChestRemoved();
+}
+
+bool lceChestRemoteIsOpen() { return s_remote && g_chestOpen; }
+unsigned char lceChestRemoteWindowId() { return s_remote_window_id; }
+
+void lceChestRemoteSetSlot(int slot, int blockId, int count, int damage) {
+    if (!s_remote || !g_chestOpen) return;
+    active().remoteSetSlot(slot, blockId, count, damage);
+}
+
+void lceChestRemoteClearSlot(int slot) {
+    lceChestRemoteSetSlot(slot, -1, 0, 0);
 }
 int lceChestHints(ButtonHint* h) { return active().hints(h); }
