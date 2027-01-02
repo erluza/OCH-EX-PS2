@@ -679,9 +679,15 @@ namespace och::net {
 namespace {
 
 static bool g_xboxNetReady = false;
+static bool g_xboxNetTried = false;
 
 static bool ensureXboxNet() {
     if (g_xboxNetReady) return true;
+    // nxNetInit has no re-entry guard (a second call re-runs tcpip_init
+    // and fails at netif_add), and its config-sector failure is not
+    // transient, so attempt it exactly once per process.
+    if (g_xboxNetTried) return false;
+    g_xboxNetTried = true;
     if (nxNetInit(NULL) != 0) return false;
     g_xboxNetReady = true;
     return true;
