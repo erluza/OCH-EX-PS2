@@ -39,6 +39,12 @@
 #include "world/entity/monster/blaze.h"
 #include "world/entity/monster/ghast.h"
 #include "world/entity/npc/villager.h"
+#include "world/entity/entity_types.h"
+#include "world/entity/arrow.h"
+#include "world/entity/throwable.h"
+#include "world/entity/fireball.h"
+#include "world/entity/primed_tnt.h"
+#include "world/entity/falling_tile.h"
 
 extern bool g_worldBuilt;
 
@@ -353,6 +359,12 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             handle_entity_look_rel_move(ev.entityLookRelMove); break;
         case proto47::SessionEventKind::entity_head_look:
             handle_entity_head_look(ev.entityHeadLook); break;
+        case proto47::SessionEventKind::entity_on_ground: {
+            auto it = remote_entities_.find(ev.entityRelMove.entity_id);
+            if (it != remote_entities_.end() && it->second)
+                it->second->onGround = ev.entityRelMove.on_ground;
+            break;
+        }
         case proto47::SessionEventKind::entity_status:
             handle_entity_status(ev.entityStatus); break;
         case proto47::SessionEventKind::destroy_entities:
@@ -850,8 +862,54 @@ void RemoteClient::clear_remote_entities() {
     remote_entities_.clear();
 }
 
-void RemoteClient::handle_spawn_object(World* /*world*/, const proto47::SpawnObjectPacket& /*pkt*/) {
-    // Object type mapping (items/projectiles/vehicles) not implemented yet.
+void RemoteClient::handle_spawn_object(World* world, const proto47::SpawnObjectPacket& pkt) {
+    if (!world || !g_worldBuilt) return;
+    auto dup = remote_entities_.find(pkt.entity_id);
+    if (dup != remote_entities_.end() && dup->second) {
+        dup->second->setPos(static_cast<float>(pkt.x),
+                            static_cast<float>(pkt.y + dup->second->heightOffset),
+                            static_cast<float>(pkt.z));
+        return;
+    }
+
+    // Types whose state is fully described by this packet (position +
+    // optional velocity). Item stacks, XP values, item-frame orientation
+    // and armor-stand pose travel in Entity Metadata (skipped), so types
+    // 1 (item), 2 (XP orb), 19 (item frame) and 30 (armor stand) are not
+    // spawned yet.
+    ::Entity* e = nullptr;
+    switch (pkt.type) {
+        case 10: e = new Arrow(&g_level); break;
+        case 11: e = new Throwable(&g_level, EntityTypes::IdSnowball); break;
+        case 12: e = new Throwable(&g_level, EntityTypes::IdThrownEgg); break;
+        case 13: e = new Fireball(&g_level); break;
+        case 14: e = new SmallFireball(&g_level); break;
+        case 15: e = new Throwable(&g_level, EntityTypes::IdThrownEnderpearl); break;
+        case 17: e = new Throwable(&g_level, EntityTypes::IdThrownPotion); break;
+        case 18: e = new Throwable(&g_level, EntityTypes::IdThrownExpBottle); break;
+        case 21: e = new PrimedTnt(&g_level); break;
+        case 22: e = new FallingTile(&g_level, static_cast<float>(pkt.x),
+                                     static_cast<float>(pkt.y), static_cast<float>(pkt.z),
+                                     pkt.data, 0); break;
+        default: break;
+    }
+    if (!e) return;
+
+    if (pkt.type != 22) {  // FallingTile's ctor already placed it at block pos
+        e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset),
+                  static_cast<float>(pkt.z));
+    }
+    const float yaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+    const float pitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+    e->yRot = e->yRotO = yaw;
+    e->xRot = e->xRotO = pitch;
+    if (pkt.data != 0) {
+        e->lerpMotion(static_cast<float>(pkt.vel_x) / 8000.0f,
+                      static_cast<float>(pkt.vel_y) / 8000.0f,
+                      static_cast<float>(pkt.vel_z) / 8000.0f);
+    }
+    g_level.addEntity(e);
+    remote_entities_[pkt.entity_id] = e;
 }
 
 void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt) {
@@ -861,6 +919,10 @@ void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerP
     if (it != remote_entities_.end() && it->second) {
         ::Entity* e = it->second;
         e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
+        const float dyaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+        const float dpitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+        e->yRot = e->yRotO = dyaw;
+        e->xRot = e->xRotO = dpitch;
         return;
     }
     Player* p = new Player(&g_level);
@@ -874,7 +936,7 @@ void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerP
 
 void RemoteClient::handle_animation(const proto47::AnimationPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
-    if (it == remote_entities_.end() || !it->second) return;
+    if (it == remote_entities_.end() || !it->second || !it->second->isMob()) return;
     ::Mob* m = static_cast<::Mob*>(it->second);
     if (pkt.animation == 0) { // swing arm
         m->swinging = true;
@@ -884,7 +946,7 @@ void RemoteClient::handle_animation(const proto47::AnimationPacket& pkt) {
 
 void RemoteClient::handle_entity_equipment(const proto47::EntityEquipmentPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
-    if (it == remote_entities_.end() || !it->second) return;
+    if (it == remote_entities_.end() || !it->second || !it->second->isMob()) return;
     ::Mob* m = static_cast<::Mob*>(it->second);
     if (pkt.slot < 0 || pkt.slot > 4) return;
     if (pkt.item.block_id < 0 || pkt.item.count == 0) {
@@ -898,10 +960,20 @@ void RemoteClient::handle_entity_equipment(const proto47::EntityEquipmentPacket&
 
 void RemoteClient::handle_spawn_mob(World* world, const proto47::SpawnMobPacket& pkt) {
     if (!world || !g_worldBuilt) return;
-    if (remote_entities_.find(pkt.entity_id) != remote_entities_.end()) return;
+    if (auto dup = remote_entities_.find(pkt.entity_id);
+        dup != remote_entities_.end() && dup->second) {
+        ::Entity* e = dup->second;  // re-spawn of a known id: refresh pose
+        e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
+        const float dyaw = (static_cast<int>(pkt.yaw) * 360.0f) / 256.0f;
+        const float dpitch = (static_cast<int>(pkt.pitch) * 360.0f) / 256.0f;
+        e->yRot = e->yRotO = dyaw;
+        e->xRot = e->xRotO = dpitch;
+        return;
+    }
 
     ::Mob* m = nullptr;
     switch (pkt.type) {
+        case 53: m = new Zombie(&g_level); break;  // Giant: zombie-class fallback
         case 50: m = new Creeper(&g_level); break;
         case 51: m = new Skeleton(&g_level); break;
         case 52: m = new Spider(&g_level); break;
@@ -957,6 +1029,7 @@ void RemoteClient::handle_entity_teleport(const proto47::EntityTeleportPacket& p
     ::Entity* e = it->second;
     e->setPos(static_cast<float>(pkt.x), static_cast<float>(pkt.y + e->heightOffset), static_cast<float>(pkt.z));
     e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_rel_move(const proto47::EntityRelMovePacket& pkt) {
@@ -967,6 +1040,7 @@ void RemoteClient::handle_entity_rel_move(const proto47::EntityRelMovePacket& pk
     const double dy = static_cast<double>(pkt.dy) / 32.0;
     const double dz = static_cast<double>(pkt.dz) / 32.0;
     e->setPos(e->x + static_cast<float>(dx), e->y + static_cast<float>(dy), e->z + static_cast<float>(dz));
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_look(const proto47::EntityLookPacket& pkt) {
@@ -974,6 +1048,7 @@ void RemoteClient::handle_entity_look(const proto47::EntityLookPacket& pkt) {
     if (it == remote_entities_.end() || !it->second) return;
     ::Entity* e = it->second;
     e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_look_rel_move(const proto47::EntityLookRelMovePacket& pkt) {
@@ -985,20 +1060,25 @@ void RemoteClient::handle_entity_look_rel_move(const proto47::EntityLookRelMoveP
     const double dz = static_cast<double>(pkt.dz) / 32.0;
     e->setPos(e->x + static_cast<float>(dx), e->y + static_cast<float>(dy), e->z + static_cast<float>(dz));
     e->yRot = protoYawToDeg(pkt.yaw); e->xRot = protoPitchToDeg(pkt.pitch);
+    e->onGround = pkt.on_ground;
 }
 
 void RemoteClient::handle_entity_head_look(const proto47::EntityHeadLookPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
     if (it == remote_entities_.end() || !it->second) return;
     ::Entity* e = it->second;
-    e->yRot = protoYawToDeg(pkt.yaw);
+    if (!e->isMob()) return;
+    // Head look turns the head only, not the body (yHeadRot is a Mob field).
+    static_cast<::Mob*>(e)->yHeadRot = protoYawToDeg(pkt.yaw);
 }
 
 void RemoteClient::handle_entity_status(const proto47::EntityStatusPacket& pkt) {
     auto it = remote_entities_.find(pkt.entity_id);
     if (it == remote_entities_.end() || !it->second) return;
     ::Entity* e = it->second;
-    // We only store Player/Mob entities in remote_entities_.
+    // remote_entities_ also holds projectiles/objects now; the Mob-only
+    // fields below are only valid for Player/Mob entries.
+    if (!e->isMob()) return;
     ::Mob* m = static_cast<::Mob*>(e);
     if (pkt.status == 2) { // hurt
         m->hurtTime = 10;
