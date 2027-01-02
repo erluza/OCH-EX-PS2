@@ -85,7 +85,17 @@ bool loadPak(const std::string& path) {
         tableOff = be32(header + 12);
         namesOff = be32(header + 16);
         namesBytes = be32(header + 20);
-        ok = count > 0 && namesBytes > 0;
+        // Bound the table before allocating from header values, and keep
+        // table+names inside the actual file (64-bit math: no overflow).
+        ok = count > 0 && count <= (1u << 20) && namesBytes > 0 && namesBytes <= (64u << 20);
+        if (ok && fseek(f, 0, SEEK_END) == 0) {
+            const long fileSize = ftell(f);
+            ok = fileSize > 0 &&
+                 (uint64_t)tableOff + (uint64_t)count * 16 <= (uint64_t)fileSize &&
+                 (uint64_t)namesOff + namesBytes <= (uint64_t)fileSize;
+        } else {
+            ok = false;
+        }
     }
     std::vector<Entry> entries;
     std::vector<char> names;
@@ -143,7 +153,10 @@ const Entry* findEntry(const std::string& lowerKey) {
             hi = mid;
     }
     for (std::size_t i = lo; i < s_entries.size() && s_entries[i].hash == hash; i++) {
-        const char* name = s_names.data() + s_entries[i].nameOffset;
+        const uint32_t off = s_entries[i].nameOffset;
+        if (off >= s_names.size()) continue;  // corrupt table: never read OOB
+        const char* name = s_names.data() + off;
+        if (!std::memchr(name, '\0', s_names.size() - off)) continue;
         if (normalize(name) == lowerKey) return &s_entries[i];
     }
     return nullptr;
@@ -175,6 +188,7 @@ unsigned char* assetsPakReadAll(const char* keyOrPath, std::size_t* outSize) {
     for (int i = 0; i < count && !entry; i++)
         entry = findEntry(keys[i]);
     if (!entry) return nullptr;
+    if (entry->size > (64u << 20)) return nullptr;  // corrupt entry; PNGs are small
     unsigned char* buf = (unsigned char*)malloc(entry->size ? entry->size : 1);
     if (!buf) return nullptr;
     FILE* f = fopen(s_pakPath.c_str(), "rb");

@@ -326,7 +326,9 @@ static void breakTargetedBlock(const BlockHit& hit) {
             sel->data > damageBefore && sel->data > sel->getMaxDamage() / 2)
             hintsItemDamaged();
 
-        if (couldDestroy && !g_gameMode->isCreative())
+        // playerDestroy() spawns local item drops; in a remote session
+        // drops are server-owned (Spawn Object), so never spawn them here.
+        if (!g_remoteWorld && couldDestroy && !g_gameMode->isCreative())
             Tile::tiles[brokenId]->playerDestroy(&g_world, g_level.player, hit.x, hit.y, hit.z, brokenData);
         worldNotifyNeighborsChanged(&g_world, hit.x, hit.y, hit.z);
 

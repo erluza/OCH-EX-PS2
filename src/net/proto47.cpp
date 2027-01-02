@@ -1,5 +1,6 @@
 #include "net/proto47.h"
 
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,17 +54,19 @@ private:
 
     bool parse_value(JsonValue& out) {
         if (++depth_ > 48 || p_ >= end_) return false;
+        bool ok = false;
         skip_ws();
         const char c = *p_;
-        if (c == '{') return parse_object(out);
-        if (c == '[') return parse_array(out);
-        if (c == '"') {
+        if (c == '{') ok = parse_object(out);
+        else if (c == '[') ok = parse_array(out);
+        else if (c == '"') {
             out.type = JsonValue::String;
-            return parse_string(out.string);
-        }
-        if (c == 't' || c == 'f') return parse_bool(out);
-        if (c == 'n') return parse_null(out);
-        return parse_number(out);
+            ok = parse_string(out.string);
+        } else if (c == 't' || c == 'f') ok = parse_bool(out);
+        else if (c == 'n') ok = parse_null(out);
+        else ok = parse_number(out);
+        --depth_;
+        return ok;
     }
 
     bool parse_object(JsonValue& out) {
@@ -335,8 +338,9 @@ static void strip_section_codes(std::string& s) {
         if (c == 0xC2U && i + 1 < s.size() &&
             static_cast<unsigned char>(s[i + 1]) == 0xA7U) {
             // UTF-8 section sign '§' (U+00A7) used by legacy formatting.
+            // i += 2 lands on the format-code byte; the loop's ++i then
+            // steps past it (an extra ++i here would eat the next char).
             i += 2;
-            if (i < s.size()) ++i;  // skip format code byte
             continue;
         }
         if (c == 0xA7U) {
@@ -660,6 +664,13 @@ ReadResult<PlayerPosLookPacket> decode_clientbound_pos_look(ByteReader& r) noexc
     if (!pitch.ok()) return {pkt, pitch.error};
     const auto flags = r.read_u8();
     if (!flags.ok()) return {pkt, flags.error};
+    // A NaN/Inf teleport would poison the local player pose permanently;
+    // fail the packet instead (the session then closes cleanly).
+    if (!std::isfinite(x.value) || !std::isfinite(y.value) ||
+        !std::isfinite(z.value) || !std::isfinite(yaw.value) ||
+        !std::isfinite(pitch.value)) {
+        return {pkt, WireError::invalid_length};
+    }
 
     pkt.x = x.value;
     pkt.y = y.value;

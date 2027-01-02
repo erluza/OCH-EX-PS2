@@ -637,6 +637,7 @@ void worldSaveResident(World* w) {
     for (int i = 0; i < w->slotN * w->slotN; i++) {
         LevelChunk* c = &w->slots[i];
 
+        if (c->remoteTransient) continue;  // server terrain is never persisted
         if (c->resident && !worldSlotBusy(c) && chunkStorageNeedsWrite(w, c)) chunkStorageSave(w, c->x, c->z);
     }
 }

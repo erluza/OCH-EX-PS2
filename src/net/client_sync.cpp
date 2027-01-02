@@ -62,8 +62,10 @@ void parse_connect_env(const char* value, std::string* host, std::uint16_t* port
         const std::size_t close = v.find(']');
         if (close != std::string::npos) {
             *host = v.substr(1, close - 1);
-            if (close + 1 < v.size() && v[close + 1] == ':')
-                *port = static_cast<std::uint16_t>(std::atoi(v.c_str() + close + 2));
+            if (close + 1 < v.size() && v[close + 1] == ':') {
+                const int p = std::atoi(v.c_str() + close + 2);
+                if (p > 0 && p < 65536) *port = static_cast<std::uint16_t>(p);
+            }
             return;
         }
     }
@@ -155,6 +157,10 @@ void RemoteClient::configure(const RemoteClientConfig& config) {
     abilities_dirty_ = false;
     pending_window_items_ = proto47::WindowItemsPacket{};
     window_items_dirty_ = false;
+    pending_trade_list_ = proto47::TradeListPacket{};
+    trade_list_dirty_ = false;
+    transaction_reject_dirty_ = false;
+    transaction_reject_window_ = 0;
     slot_queue_.clear();
     pending_held_slot_ = 0;
     held_slot_dirty_ = false;
@@ -197,6 +203,10 @@ void RemoteClient::shutdown() {
     xp_dirty_ = false;
     abilities_dirty_ = false;
     window_items_dirty_ = false;
+    pending_trade_list_ = proto47::TradeListPacket{};
+    trade_list_dirty_ = false;
+    transaction_reject_dirty_ = false;
+    transaction_reject_window_ = 0;
     slot_queue_.clear();
     held_slot_dirty_ = false;
     pending_held_slot_ = 0;
@@ -422,8 +432,20 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
             if (world != nullptr) {
                 for (std::size_t i = 0; i < ev.multiBlock.records.size(); ++i) {
                     const auto& rec = ev.multiBlock.records[i];
-                    const int x = (ev.multiBlock.chunk_x * 16) + ((rec.xz >> 4) & 0x0F);
-                    const int z = (ev.multiBlock.chunk_z * 16) + (rec.xz & 0x0F);
+                    // chunk_x/z are raw server VarInts: widen before the
+                    // multiply (signed overflow is UB) and drop records
+                    // outside the vanilla ±30M block border.
+                    const long long wx = static_cast<long long>(ev.multiBlock.chunk_x) * 16 +
+                                         ((rec.xz >> 4) & 0x0F);
+                    const long long wz = static_cast<long long>(ev.multiBlock.chunk_z) * 16 +
+                                         (rec.xz & 0x0F);
+                    if (wx < -30000000LL || wx > 30000000LL ||
+                        wz < -30000000LL || wz > 30000000LL) {
+                        ++stats_.block_changes_failed;
+                        continue;
+                    }
+                    const int x = static_cast<int>(wx);
+                    const int z = static_cast<int>(wz);
                     const int y = rec.y;
                     const ChunkWriteStatus st = chunk_writer_apply_block_change(world, x, y, z, rec.block_state_id);
                     if (st == ChunkWriteStatus::ok) ++stats_.block_changes;
@@ -481,6 +503,20 @@ void RemoteClient::frame(World* world) {
 
     const proto47::SessionStatus st = session_.poll();
     (void)st;
+
+    // The engine may have deleted remote copies itself (despawn/death sweep
+    // in tickEntities). Drop those map entries by pointer identity against
+    // the live entity list only -- never dereference a suspect pointer.
+    if (g_worldBuilt && !remote_entities_.empty()) {
+        for (auto it = remote_entities_.begin(); it != remote_entities_.end();) {
+            bool alive = false;
+            for (::Entity* live : g_level.entities) {
+                if (live == it->second) { alive = true; break; }
+            }
+            if (!alive) it = remote_entities_.erase(it);
+            else ++it;
+        }
+    }
 
     proto47::SessionEvent ev;
     while (session_.pop_event(ev)) handle_event(world, ev);
@@ -806,8 +842,10 @@ void RemoteClient::clear_remote_entities() {
     for (auto& kv : remote_entities_) {
         ::Entity* e = kv.second;
         if (!e) continue;
+        // removeEntityNow() already unlinks AND deletes the entity; an
+        // additional delete here would be a double free.
         if (g_worldBuilt) g_level.removeEntityNow(e);
-        delete e;
+        else delete e;
     }
     remote_entities_.clear();
 }
@@ -989,8 +1027,9 @@ void RemoteClient::handle_destroy_entities(const proto47::DestroyEntitiesPacket&
         if (it == remote_entities_.end()) continue;
         ::Entity* e = it->second;
         if (e) {
+            // removeEntityNow() deletes the entity itself.
             if (g_worldBuilt) g_level.removeEntityNow(e);
-            delete e;
+            else delete e;
         }
         remote_entities_.erase(it);
     }
@@ -1018,6 +1057,9 @@ bool remote_client_parse_target(const char* text, char* host_out, int host_cap,
     std::uint16_t port = 25565;
     parse_connect_env(text, &host, &port);
     if (host.empty()) return false;
+    // Never silently truncate: a cut host could connect to a different
+    // server than the user typed. Report it as malformed instead.
+    if (host.size() >= static_cast<std::size_t>(host_cap)) return false;
 
     std::strncpy(host_out, host.c_str(), static_cast<std::size_t>(host_cap - 1));
     host_out[host_cap - 1] = '\0';

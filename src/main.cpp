@@ -589,7 +589,9 @@ static void netRemoteFrame() {
     // remote death, so the respawn screen never opens on server-side kills.
     och::net::proto47::UpdateHealthPacket hp;
     if (rc.take_health(&hp)) {
-        const int h = (hp.health <= 0.0F) ? 0
+        // !(>0) also catches a NaN health float, which must never reach
+        // the (int) cast (undefined behaviour).
+        const int h = !(hp.health > 0.0F) ? 0
                     : static_cast<int>(std::ceil(hp.health));
         p->health = h;
         if (p->foodData.getFoodLevel() != hp.food) p->foodData.setFoodLevel(hp.food);
@@ -688,7 +690,7 @@ static void netRemoteFrame() {
 
     och::net::proto47::TradeListPacket tlp;
     if (rc.take_trade_list(&tlp)) {
-        if (lceRemoteSimpleIsOpen() && lceRemoteSimpleWindowId() == static_cast<unsigned char>(tlp.window_id))
+        if (lceRemoteSimpleIsOpen() && static_cast<int>(lceRemoteSimpleWindowId()) == tlp.window_id)
             lceRemoteSimpleSetTradeList(&tlp);
     }
 

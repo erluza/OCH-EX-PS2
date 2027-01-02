@@ -407,6 +407,11 @@ void releaseWorldAndPlayer() {
     paintingRendererFree();
     itemFrameRendererFree();
     weatherRenderFree();
+    // Release remote entities while the world is still built (and their
+    // objects still alive): clear_remote_entities() unlinks/deletes them
+    // via removeEntityNow(). Doing this after removeAllEntities() below
+    // (which already deletes every level entity) would double-free them.
+    och::net::remote_client_world_released();
     worldFree(&g_world);
     g_level.removeAllEntities();
     mobSpawnerRendererFree();
@@ -430,7 +435,8 @@ void releaseWorldAndPlayer() {
     g_worldBuilt = false;
     g_remoteWorld = false;
     g_remoteAwaitingSpawn = false;
-    och::net::remote_client_world_released();
+    // (remote_client_world_released() already ran above, before the
+    // level entity sweep deleted the remote copies.)
 #if MAX_LOCAL_PLAYERS > 1
     g_dimSplit = false;
 #endif

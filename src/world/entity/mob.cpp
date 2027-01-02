@@ -830,6 +830,14 @@ void Mob::tick() {
 
 bool Mob::hurt(const DamageSource& source, int dmg) {
     if (level->isClientSide) return false;
+    {
+        extern bool g_remoteWorld;
+        // Remote copies are server-authoritative (mirrors the aiStep
+        // guard): local combat must not damage/kill them, spawn local
+        // drops/XP, or let the death sweep delete them under the
+        // client-sync entity map.
+        if (g_remoteWorld && level && this != level->player) return false;
+    }
     noActionTime = 0;
     if (health <= 0) return false;
     if (source.isFire() && hasEffect(MobEffect::FIRE_RESISTANCE)) return false;

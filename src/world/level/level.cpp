@@ -632,7 +632,9 @@ void Level::tickEntities() {
 
     DimScope dim;
 
-    const bool naturalSpawn = gameRule(RULE_MOB_SPAWNING);
+    // Remote sessions are populated by the server (Spawn Mob packets);
+    // local natural spawning would add ghost mobs the server never sent.
+    const bool naturalSpawn = !g_remoteWorld && gameRule(RULE_MOB_SPAWNING);
     static int s_spawnTimer = 0;
     if (++s_spawnTimer >= SPAWN_INTERVAL) { s_spawnTimer = 0; if (naturalSpawn) MobSpawner::tick(this, true, false); }
 

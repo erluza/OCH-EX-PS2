@@ -109,7 +109,7 @@ static int s_beacon_primary = 0;
 static int s_beacon_secondary = 0;
 static int s_trade_count = 0;
 static int s_trade_selected = 0;
-static och::net::proto47::TradeOffer s_trades[8];
+static och::net::proto47::TradeOffer s_trades[16];
 
 // Generic remote special-control geometry (panel-relative coordinates).
 static const float kAnvilNameX = 12.0f, kAnvilNameY = 25.0f;
@@ -235,7 +235,7 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
 
         if (s_kind == RK_VILLAGER) {
             for (int i = 0; i < s_trade_count; ++i) {
-                const float by = 18.0f + i * 11.0f;
+                const float by = 18.0f + i * (s_trade_count > 10 ? 10.0f : 11.0f);
                 if (pointInRect(lx, ly, 10.0f, by, 200.0f, 10.0f)) {
                     s_trade_selected = i;
                     och::net::RemoteClient::instance().send_select_trade(i);
@@ -328,7 +328,7 @@ struct LceRemoteSimpleScreen : LceContainerScreen {
         } else if (s_kind == RK_VILLAGER) {
             lceDrawLabel(s, 10.0f, 6.0f, 200.0f, 8.0f, "Trades (tap to select)", LCE_ALIGN_LEFT);
             for (int i = 0; i < s_trade_count; ++i) {
-                const float by = 18.0f + i * 11.0f;
+                const float by = 18.0f + i * (s_trade_count > 10 ? 10.0f : 11.0f);
                 const bool sel = (i == s_trade_selected);
                 guiFill(px0 + 10.0f, py0 + by, 200.0f, 10.0f,
                         sel ? 0xFF6FAF6Fu : (s_trades[i].disabled ? 0xFF707070u : 0xFF9A9A9Au));
@@ -448,7 +448,7 @@ void lceRemoteSimpleSetTradeList(const void* tradeListPacket) {
     if (!tradeListPacket) { s_trade_count = 0; s_trade_selected = 0; return; }
     const auto& pkt = *static_cast<const och::net::proto47::TradeListPacket*>(tradeListPacket);
     s_trade_count = (int)pkt.trades.size();
-    if (s_trade_count > 8) s_trade_count = 8;
+    if (s_trade_count > 12) s_trade_count = 12;
     for (int i = 0; i < s_trade_count; ++i) s_trades[i] = pkt.trades[(std::size_t)i];
     if (s_trade_selected >= s_trade_count) s_trade_selected = 0;
 }
