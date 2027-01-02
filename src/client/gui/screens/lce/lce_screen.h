@@ -25,6 +25,7 @@ enum LceScreenId {
     LCE_PAUSE,
     LCE_LOADING,
     LCE_SERVERS,
+    LCE_MASTER,
     LCE_SCREEN_COUNT
 };
 
@@ -130,6 +131,7 @@ LceScreen& lceHowToPlayScreen();
 LceScreen& lceHowToPageScreen();
 LceScreen& lceAchievementsScreen();
 LceScreen& lceServersScreen();
+LceScreen& lceMasterScreen();
 void lceAchievementsLeave();
 LceScreen& lcePauseScreen();
 LceScreen& lceLoadingScreen();

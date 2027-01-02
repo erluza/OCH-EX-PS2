@@ -39,6 +39,7 @@ LceScreen* lceScreenFor(LceScreenId id) {
         case LCE_HOWTOPAGE:   return &lceHowToPageScreen();
         case LCE_ACHIEVEMENTS: return &lceAchievementsScreen();
         case LCE_SERVERS:      return &lceServersScreen();
+        case LCE_MASTER:       return &lceMasterScreen();
         default:              return 0;
     }
 }

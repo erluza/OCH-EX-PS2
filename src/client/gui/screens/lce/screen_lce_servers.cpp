@@ -35,7 +35,8 @@ namespace {
 const int kRowDirect = 0;
 const int kRowAdd = 1;
 const int kRowPlayerName = 2;
-const int kHeadRows = 3;       // Direct Connect, Add Server, Player Name
+const int kRowMaster = 3;
+const int kHeadRows = 4;       // Direct, Add, Player Name, Master Server
 const int kVisibleRows = 4;    // list rows; the strip below shows the address
 
 enum Mode { MODE_LIST = 0, MODE_REMOVE_BOX, MODE_JOIN_BOX, MODE_ERROR_BOX };
@@ -100,6 +101,8 @@ void rowLabel(int row, char* out, int cap) {
     } else if (row == kRowPlayerName) {
         // Keep the prefix short: lceRow reserves icon space and clips long text.
         std::snprintf(out, cap, "Name: %s", g_playerName);
+    } else if (row == kRowMaster) {
+        std::snprintf(out, cap, "Master Server");
     } else {
         const int i = row - kHeadRows;
         if (i >= 0 && i < s_list.count)
@@ -116,6 +119,8 @@ void selectedDetail(char* out, int cap) {
         std::snprintf(out, cap, "Save a server name and address");
     else if (s_sel == kRowPlayerName)
         std::snprintf(out, cap, "Name shown to the server (letters, digits, _)");
+    else if (s_sel == kRowMaster)
+        std::snprintf(out, cap, "Browse public rooms or join by code");
     else if (selectedIsServer()) {
         const ExternalServer& sv = s_list.servers[selectedServerIndex()];
         std::snprintf(out, cap, "%s:%d", sv.addr, sv.port);
@@ -440,6 +445,8 @@ void ServersScreen::handleInput(LceState& s, unsigned int pressed,
             openAddNameOsk(s);
         } else if (s_sel == kRowPlayerName) {
             openPlayerNameOsk(s);
+        } else if (s_sel == kRowMaster) {
+            lceGoTo(s, LCE_MASTER);
         } else if (selectedIsServer()) {
             connectSelected();
         }

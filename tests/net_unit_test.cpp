@@ -13,6 +13,7 @@
 #include "net/block_interact.h"
 #include "net/block_remap.h"
 #include "net/chunk_data.h"
+#include "net/master_directory.h"
 #include "net/master_relay_transport.h"
 #include "net/master_room.h"
 #include "net/movement_math.h"
@@ -1211,6 +1212,37 @@ void test_master_room_and_relay() {
     CHECK(relay2.last_room_error() == "room_full");
 }
 
+void test_master_directory_parse() {
+    using namespace och::net::master;
+    const char* body =
+        "{\"rooms\":["
+        "{\"code\":\"K7P2QA\",\"name\":\"Mundo R\",\"players\":2,\"maxPlayers\":4,"
+        "\"protocol\":47,\"platform\":\"3DS\",\"gameVersion\":\"1.8.8\","
+        "\"hasPassword\":false,\"createdAt\":123},"
+        "{\"code\":\"ZZ99AA\",\"name\":\"Priv\",\"players\":1,\"maxPlayers\":8,"
+        "\"protocol\":47,\"platform\":\"PC\",\"gameVersion\":\"1.8.8\","
+        "\"hasPassword\":true}"
+        "]}";
+    std::vector<MasterRoomInfo> rooms;
+    CHECK(parse_rooms_json(body, &rooms));
+    CHECK(rooms.size() == 2);
+    CHECK(rooms[0].code == "K7P2QA");
+    CHECK(rooms[0].name == "Mundo R");
+    CHECK(rooms[0].players == 2);
+    CHECK(rooms[0].max_players == 4);
+    CHECK(rooms[0].protocol == 47);
+    CHECK(rooms[0].platform == "3DS");
+    CHECK(!rooms[0].has_password);
+    CHECK(rooms[1].code == "ZZ99AA");
+    CHECK(rooms[1].has_password);
+    CHECK(rooms[1].game_version == "1.8.8");
+
+    std::vector<MasterRoomInfo> none;
+    CHECK(!parse_rooms_json("{\"nope\":1}", &none));
+    CHECK(parse_rooms_json("{\"rooms\":[]}", &none));
+    CHECK(none.empty());
+}
+
 int main() {
     test_varint_and_varlong();
     test_primitives_and_pos();
@@ -1228,6 +1260,7 @@ int main() {
     test_player_name_normalization();
     test_chat_and_metadata_regressions();
     test_master_room_and_relay();
+    test_master_directory_parse();
     if (g_failed == 0) {
         std::printf("ALL NET UNIT TESTS PASSED\n");
         return 0;

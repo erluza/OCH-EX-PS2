@@ -82,6 +82,8 @@ GAME_SRCS = \
 	src/net/client_sync.cpp \
 	src/net/master_room.cpp \
 	src/net/master_relay_transport.cpp \
+	src/net/master_directory.cpp \
+	src/net/master_settings.cpp \
 	src/util/prof.cpp \
 	src/util/sleep_trace.cpp \
 	src/util/fast_memcpy.cpp \
@@ -340,6 +342,7 @@ GAME_SRCS = \
 	src/client/gui/screens/lce/screen_lce_howtoplay.cpp \
 	src/client/gui/screens/lce/screen_lce_achievements.cpp \
 	src/client/gui/screens/lce/screen_lce_servers.cpp \
+	src/client/gui/screens/lce/screen_lce_master.cpp \
 	src/client/gui/screens/lce/screen_lce_howtopage.cpp \
 	src/client/renderer/tileentity/sign_renderer.cpp \
 	src/client/renderer/tileentity/chest_renderer.cpp \
