@@ -25,6 +25,7 @@ namespace och { namespace net {
 bool remote_client_parse_target(const char* text, char* host_out, int host_cap,
                                 int* port_out);
 void remote_client_arm_target(const char* host, int port);
+void remote_client_clear_pending_room();
 void remote_client_request_enter();
 void remote_client_cancel_enter();
 }}  // namespace och::net
@@ -194,6 +195,9 @@ void applyAddAddress(LceState& s, const char* text) {
         showError("Invalid server address. Use host:port.");
         return;
     }
+    // Saving a server stores only host:port; an optional "CODE:PASS@" prefix
+    // was a one-shot join descriptor and must not leak into a later join.
+    och::net::remote_client_clear_pending_room();
     if (s_addName[0] == '\0') std::snprintf(s_addName, sizeof(s_addName), "Server");
 
     if (externalServersAdd(&s_list, s_addName, host, port)) {

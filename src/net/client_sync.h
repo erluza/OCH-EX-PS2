@@ -49,6 +49,14 @@ struct RemoteClientConfig {
     // and teleport confirmation, so this stays off; tests/headless framing can
     // re-enable it. Keep-alive is always auto-answered by the session.
     bool echo_position{false};
+
+    // Master-server relay. When true, host/port address the master's raw TCP
+    // relay listener (NOT a Paper server) and the transport is wrapped to
+    // perform the OCHM1 room greeting with master_code/master_password. The
+    // resulting byte stream is ordinary Protocol 47.
+    bool master_relay{false};
+    std::string master_code;
+    std::string master_password;
 };
 
 struct RemoteClientStats {
@@ -309,6 +317,11 @@ bool remote_client_parse_target(const char* text, char* host_out, int host_cap,
 // Configures the singleton to connect to the chosen server once the game loop
 // pumps it (i.e. after entering a world). Overrides any OCH_NET_CONNECT target.
 void remote_client_arm_target(const char* host, int port);
+
+// Drops any "CODE[:PASS]@" room descriptor left by a parse_target() call that
+// is NOT followed by arm_target() (e.g. saving a server to the list). Prevents
+// a stale room code from being applied to a later saved-server join.
+void remote_client_clear_pending_room();
 
 // Direct-join request consumed by the main loop, and lifecycle hooks used by
 // the engine's world teardown / join cancellation paths.

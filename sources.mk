@@ -80,6 +80,8 @@ GAME_SRCS = \
 	src/net/chunk_data.cpp \
 	src/net/chunk_writer.cpp \
 	src/net/client_sync.cpp \
+	src/net/master_room.cpp \
+	src/net/master_relay_transport.cpp \
 	src/util/prof.cpp \
 	src/util/sleep_trace.cpp \
 	src/util/fast_memcpy.cpp \

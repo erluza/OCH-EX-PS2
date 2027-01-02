@@ -9,6 +9,9 @@
 #include "net/block_interact.h"
 #include "net/block_remap.h"
 #include "net/chunk_writer.h"
+#include "net/master_relay_transport.h"
+#include "net/master_room.h"
+#include "net/transport.h"
 #include "platform/dialog.h"
 #include "platform/time.h"
 #include "world/level/level.h"
@@ -60,6 +63,11 @@ namespace {
 // throttling keeps the rate consistent across PC/PS2/3DS/... .
 constexpr unsigned long long kMoveIntervalUs = 50000ULL;
 
+// Room descriptor carried from remote_client_parse_target() (which sees the
+// raw "CODE[:PASS]@host:port" text) to remote_client_arm_target() (which
+// builds the config). Consumed/cleared on every arm.
+std::string g_pending_master_code;
+std::string g_pending_master_password;
 
 // "host:port" / "[ipv6]:port" / "host" -> host + port.
 void parse_connect_env(const char* value, std::string* host, std::uint16_t* port) {
@@ -139,7 +147,27 @@ void RemoteClient::configure_from_env() {
     if (target == nullptr || *target == '\0') return;
 
     RemoteClientConfig cfg;
-    parse_connect_env(target, &cfg.host, &cfg.port);
+
+    // Optional "CODE[:PASS]@host:port" master-relay target in OCH_NET_CONNECT.
+    std::string hostpart = target;
+    master::RoomTarget mt;
+    if (master::classify_target(target, &mt) == master::TargetKind::Master) {
+        hostpart = mt.hostport;
+        cfg.master_relay = true;
+        cfg.master_code = mt.code;
+        cfg.master_password = mt.password;
+    }
+    parse_connect_env(hostpart.c_str(), &cfg.host, &cfg.port);
+
+    // Explicit room overrides for headless/harness runs.
+    if (const char* room = std::getenv("OCH_ROOM")) {
+        if (*room) {
+            cfg.master_relay = true;
+            cfg.master_code = master::normalize_code(room);
+        }
+    }
+    if (const char* rp = std::getenv("OCH_ROOM_PASS"))
+        if (*rp) cfg.master_password = rp;
 
     if (const char* user = std::getenv("OCH_NET_USER"))
         if (*user) cfg.username = user;
@@ -253,6 +281,17 @@ void RemoteClient::try_connect() {
     sc.username = resolve_login_username(config_);
     sc.auto_keep_alive = true;
     sc.auto_echo_position = config_.echo_position;
+
+    // Build the platform TCP transport and optionally wrap it in the
+    // master-room relay handshake. The session then speaks plain Protocol 47
+    // over whichever transport it is given.
+    std::unique_ptr<ITransport> transport = create_default_transport();
+    if (config_.master_relay && !config_.master_code.empty()) {
+        master::RoomCredentials cred{config_.master_code, config_.master_password};
+        transport =
+            std::make_unique<master::MasterRelayTransport>(std::move(transport), cred);
+    }
+    session_.set_transport(std::move(transport));
 
     ++stats_.connect_attempts;
     const proto47::SessionStatus st = session_.connect(sc);
@@ -1200,9 +1239,24 @@ bool remote_client_parse_target(const char* text, char* host_out, int host_cap,
     host_out[0] = '\0';
     if (port_out != nullptr) *port_out = 25565;
 
+    g_pending_master_code.clear();
+    g_pending_master_password.clear();
+
     std::string host;
     std::uint16_t port = 25565;
-    parse_connect_env(text, &host, &port);
+
+    // "CODE[:PASS]@host:port" arms the master relay; anything else keeps the
+    // legacy host:port parsing. A malformed '@' target is rejected.
+    master::RoomTarget mt;
+    const master::TargetKind kind = master::classify_target(text, &mt);
+    if (kind == master::TargetKind::Invalid) return false;
+    if (kind == master::TargetKind::Master) {
+        g_pending_master_code = mt.code;
+        g_pending_master_password = mt.password;
+        parse_connect_env(mt.hostport.c_str(), &host, &port);
+    } else {
+        parse_connect_env(text, &host, &port);
+    }
     if (host.empty()) return false;
     // Never silently truncate: a cut host could connect to a different
     // server than the user typed. Report it as malformed instead.
@@ -1218,9 +1272,21 @@ void remote_client_arm_target(const char* host, int port) {
     RemoteClientConfig cfg;
     cfg.host = (host != nullptr && host[0] != '\0') ? host : "127.0.0.1";
     cfg.port = (port > 0 && port < 65536) ? static_cast<std::uint16_t>(port) : 25565;
+    if (!g_pending_master_code.empty()) {
+        cfg.master_relay = true;
+        cfg.master_code = g_pending_master_code;
+        cfg.master_password = g_pending_master_password;
+        g_pending_master_code.clear();
+        g_pending_master_password.clear();
+    }
     if (const char* user = std::getenv("OCH_NET_USER"))
         if (*user) cfg.username = user;
     RemoteClient::instance().configure(cfg);
+}
+
+void remote_client_clear_pending_room() {
+    g_pending_master_code.clear();
+    g_pending_master_password.clear();
 }
 
 void remote_client_request_enter() {

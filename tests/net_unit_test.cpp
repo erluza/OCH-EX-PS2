@@ -13,6 +13,8 @@
 #include "net/block_interact.h"
 #include "net/block_remap.h"
 #include "net/chunk_data.h"
+#include "net/master_relay_transport.h"
+#include "net/master_room.h"
 #include "net/movement_math.h"
 #include "net/proto47.h"
 #include "net/proto47_session.h"
@@ -1117,6 +1119,98 @@ void test_chat_and_metadata_regressions() {
     }
 }
 
+// The relay transport yields with the platform sleep helper; the host unit
+// binary does not link a platform backend, so provide the PC implementation.
+#if defined(PLATFORM_PC)
+#include <unistd.h>
+void sysSleepUs(unsigned int us) { ::usleep(static_cast<useconds_t>(us)); }
+#endif
+
+#ifndef CHECK
+#define CHECK(cond) expect_true((cond), "CHECK failed: " #cond)
+#endif
+
+void test_master_room_and_relay() {
+    using namespace och::net;
+    using namespace och::net::master;
+
+    RoomTarget t;
+    CHECK(classify_target("192.168.1.20:25565", &t) == TargetKind::Direct);
+    CHECK(!t.relay);
+    CHECK(t.hostport == "192.168.1.20:25565");
+
+    TargetKind k = classify_target("k7p2qa@192.168.1.20:25601", &t);
+    CHECK(k == TargetKind::Master);
+    CHECK(t.relay);
+    CHECK(t.code == "K7P2QA");
+    CHECK(t.password.empty());
+    CHECK(t.hostport == "192.168.1.20:25601");
+
+    CHECK(classify_target("K7P2QA:secret pw@10.0.0.1:25601", &t) == TargetKind::Master);
+    CHECK(t.code == "K7P2QA");
+    CHECK(t.password == "secret pw");
+
+    CHECK(classify_target("BADCODE@10.0.0.1:25601", &t) == TargetKind::Invalid);
+    CHECK(classify_target("K7P2QA@", &t) == TargetKind::Invalid);
+    CHECK(valid_code("K7P2QA"));
+    CHECK(!valid_code("K0P2QA"));
+
+    const std::string hello = build_guest_greeting({"K7P2QA", "p\"w"});
+    CHECK(hello.rfind("OCHM1 ", 0) == 0);
+    CHECK(hello.find("\"code\":\"K7P2QA\"") != std::string::npos);
+    CHECK(hello.find("p\\\"w") != std::string::npos);
+
+    Reply ok = parse_reply("OCHR1 {\"ok\":true,\"state\":\"paired\",\"room\":\"K7P2QA\"}");
+    CHECK(ok.ok && ok.paired);
+    Reply bad = parse_reply("OCHR1 {\"ok\":false,\"error\":\"wrong_password\"}");
+    CHECK(!bad.ok && bad.error == "wrong_password");
+
+    // --- Decorator with a scripted base transport ---
+    class ScriptedBase : public ITransport {
+    public:
+        NetStatus connect(std::string_view, std::uint16_t) override {
+            connected = true;
+            return NetStatus::ok;
+        }
+        void disconnect() noexcept override { connected = false; }
+        bool is_connected() const noexcept override { return connected; }
+        NetStatus send_all(const std::uint8_t* d, std::size_t n) override {
+            sent.append(reinterpret_cast<const char*>(d), n);
+            return NetStatus::ok;
+        }
+        RecvResult recv_some(std::uint8_t* dst, std::size_t max) override {
+            if (pos >= incoming.size()) return {0, NetStatus::would_block};
+            const std::size_t n = std::min(max, incoming.size() - pos);
+            std::memcpy(dst, incoming.data() + pos, n);
+            pos += n;
+            return {n, NetStatus::ok};
+        }
+        bool connected = false;
+        std::string sent;
+        std::string incoming;
+        std::size_t pos = 0;
+    };
+
+    auto* base = new ScriptedBase();
+    base->incoming = "OCHR1 {\"ok\":true,\"state\":\"paired\"}\nP47BYTES";
+    MasterRelayTransport relay(std::unique_ptr<ITransport>(base), {"K7P2QA", ""});
+    CHECK(relay.connect("127.0.0.1", 25601) == NetStatus::ok);
+    CHECK(base->sent.find("OCHM1") != std::string::npos);
+
+    std::uint8_t buf[64];
+    RecvResult rr = relay.recv_some(buf, sizeof(buf));
+    CHECK(rr.bytes == 8);
+    CHECK(std::memcmp(buf, "P47BYTES", 8) == 0);
+    rr = relay.recv_some(buf, sizeof(buf));  // drained prefix -> base would_block
+    CHECK(rr.status == NetStatus::would_block);
+
+    auto* base2 = new ScriptedBase();
+    base2->incoming = "OCHR1 {\"ok\":false,\"error\":\"room_full\"}\n";
+    MasterRelayTransport relay2(std::unique_ptr<ITransport>(base2), {"K7P2QA", ""});
+    CHECK(relay2.connect("127.0.0.1", 25601) == NetStatus::connect_failed);
+    CHECK(relay2.last_room_error() == "room_full");
+}
+
 int main() {
     test_varint_and_varlong();
     test_primitives_and_pos();
@@ -1133,6 +1227,7 @@ int main() {
     test_block_interaction();
     test_player_name_normalization();
     test_chat_and_metadata_regressions();
+    test_master_room_and_relay();
     if (g_failed == 0) {
         std::printf("ALL NET UNIT TESTS PASSED\n");
         return 0;
