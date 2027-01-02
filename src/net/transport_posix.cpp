@@ -227,6 +227,7 @@ std::unique_ptr<ITransport> create_default_transport() {
 #include <string>
 
 #include <network.h>
+#include <arpa/inet.h>
 // libogc's POLLOUT (0x0008 via POLLWRNORM) lives in poll.h, which
 // network.h does not pull in. Include it instead of guessing a value:
 // a wrong events mask makes net_poll never report writability.
@@ -259,11 +260,23 @@ public:
         if (!ensureWiiNet()) return NetStatus::connect_failed;
 
         const std::string host_str(host);
+        struct in_addr addr4{};
+#if defined(PLATFORM_GC)
+        // libbba's gethostbyname wrapper calls net_gethostbyname, which
+        // no GameCube library actually provides, so DNS is unavailable
+        // there. Numeric IPv4 addresses (the usual LAN case) resolve
+        // via inet_aton; names fail as resolve_failed.
+        if (inet_aton(host_str.c_str(), &addr4) == 0) {
+            return NetStatus::resolve_failed;
+        }
+#else
         struct hostent* he = net_gethostbyname(host_str.c_str());
         if (!he || !he->h_addr_list || !he->h_addr_list[0] ||
             he->h_addrtype != AF_INET || he->h_length != (int)sizeof(struct in_addr)) {
             return NetStatus::resolve_failed;
         }
+        std::memcpy(&addr4, he->h_addr_list[0], sizeof(addr4));
+#endif
 
         const s32 sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
         if (sock < 0) return NetStatus::connect_failed;
@@ -276,7 +289,7 @@ public:
         struct sockaddr_in sa {};
         sa.sin_family = AF_INET;
         sa.sin_port = htons(port);
-        std::memcpy(&sa.sin_addr, he->h_addr_list[0], static_cast<std::size_t>(he->h_length));
+        sa.sin_addr = addr4;
 
         if (net_connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa)) < 0) {
             net_close(sock);
@@ -309,10 +322,18 @@ public:
                 continue;
             }
             if (n == -EAGAIN || n == -EWOULDBLOCK || n == -EINPROGRESS) {
+#if defined(PLATFORM_GC)
+                // libbba provides POSIX poll() instead of net_poll().
+                struct pollfd pfd {};
+                pfd.fd = fd_;
+                pfd.events = POLLOUT;
+                const s32 pr = poll(&pfd, 1, -1);
+#else
                 struct pollsd pfd {};
                 pfd.socket = static_cast<u32>(fd_);
                 pfd.events = POLLOUT;
                 const s32 pr = net_poll(&pfd, 1, -1);
+#endif
                 if (pr <= 0) { disconnect(); return NetStatus::io_error; }
                 continue;
             }

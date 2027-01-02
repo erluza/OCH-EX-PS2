@@ -839,6 +839,11 @@ static void netRemoteFrame() {
 // This satisfies menu_common's split-draw hook until that integration lands.
 bool splitDrawAll(MenuState& /*s*/) { return false; }
 
+// Upstream's split-screen pointer check (used by input_wii under
+// MAX_LOCAL_PLAYERS > 1). The main loop above never draws a split
+// viewport, so the pointer is never in a half viewport.
+bool playerInHalf() { return false; }
+
 int main(int argc, char* argv[]) {
     Item::initItems();
     Tile::staticCtor();
