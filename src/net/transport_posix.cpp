@@ -51,6 +51,55 @@ namespace och::net {
 
 namespace {
 
+constexpr int kConnectTimeoutMs = 10000;
+
+void setSocketNonBlocking(int fd) {
+#if defined(PLATFORM_PS2)
+    unsigned long nb = 1;
+    (void)lwip_ioctl(fd, static_cast<long>(FIONBIO), &nb);
+#else
+    const int fl = ::fcntl(fd, F_GETFL, 0);
+    if (fl >= 0) (void)::fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+#endif
+}
+
+// Waits for a non-blocking connect to complete and validates SO_ERROR.
+// Bounded so an unreachable/dead server cannot freeze the game thread
+// for the whole TCP SYN-retry window on a console.
+bool waitSocketConnected(int fd, int timeout_ms) {
+#if defined(PLATFORM_PS2)
+    fd_set wfds;
+    FD_ZERO(&wfds);
+    FD_SET(fd, &wfds);
+    struct timeval tv {};
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    const int pr = ::select(fd + 1, nullptr, &wfds, nullptr, &tv);
+#else
+    struct pollfd pfd {};
+    pfd.fd = fd;
+    pfd.events = POLLOUT;
+    int pr = 0;
+    do {
+        pr = ::poll(&pfd, 1, timeout_ms);
+    } while (pr < 0 && errno == EINTR);
+    if (pr > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return false;
+#endif
+    if (pr <= 0) return false;  // timeout, error or interrupt
+    int soerr = 0;
+    socklen_t len = static_cast<socklen_t>(sizeof(soerr));
+    if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &len) != 0) return false;
+    return soerr == 0;
+}
+
+bool connectInProgress(int e) {
+    return e == EAGAIN || e == EWOULDBLOCK
+#if defined(EINPROGRESS)
+           || e == EINPROGRESS
+#endif
+        ;
+}
+
 class PosixTcpTransport final : public ITransport {
 public:
     PosixTcpTransport() = default;
@@ -93,7 +142,12 @@ public:
                 (void)::setsockopt(sock, IPPROTO_TCP, TCP_NODELAY,
                                    &nodelay, static_cast<socklen_t>(sizeof(nodelay)));
             }
-            if (::connect(sock, rp->ai_addr, rp->ai_addrlen) == 0) {
+            // Non-blocking connect with a bounded wait (see helper).
+            setSocketNonBlocking(sock);
+            const int cr = ::connect(sock, rp->ai_addr, rp->ai_addrlen);
+            if (cr == 0) break;
+            if (connectInProgress(errno) &&
+                waitSocketConnected(sock, kConnectTimeoutMs)) {
                 break;
             }
             ::close(sock);
@@ -105,19 +159,7 @@ public:
             return NetStatus::connect_failed;
         }
 
-#if defined(PLATFORM_PS2)
-        {
-            unsigned long nb = 1;
-            (void)lwip_ioctl(sock, static_cast<long>(FIONBIO), &nb);
-        }
-#else
-        const int flags = ::fcntl(sock, F_GETFL, 0);
-        if (flags >= 0) {
-            (void)::fcntl(sock, F_SETFL, flags | O_NONBLOCK);
-        }
-#endif
-
-        fd_ = sock;
+        fd_ = sock;  // already non-blocking
         return NetStatus::ok;
     }
 
@@ -250,6 +292,27 @@ static bool ensureWiiNet() {
     return true;
 }
 
+// Bounded wait for a non-blocking net_connect. SO_ERROR is the
+// authoritative verdict on both Wii (net_poll) and GameCube (poll).
+bool wiiWaitConnected(s32 sock, int timeout_ms) {
+#if defined(PLATFORM_GC)
+    struct pollfd pfd {};
+    pfd.fd = static_cast<int>(sock);
+    pfd.events = POLLOUT;
+    const s32 pr = ::poll(&pfd, 1, timeout_ms);
+#else
+    struct pollsd pfd {};
+    pfd.socket = static_cast<u32>(sock);
+    pfd.events = POLLOUT;
+    const s32 pr = net_poll(&pfd, 1, timeout_ms);
+#endif
+    if (pr <= 0) return false;
+    int soerr = 0;
+    socklen_t len = static_cast<socklen_t>(sizeof(soerr));
+    if (net_getsockopt(sock, SOL_SOCKET, SO_ERROR, &soerr, &len) < 0) return false;
+    return soerr == 0;
+}
+
 class WiiTcpTransport final : public ITransport {
 public:
     WiiTcpTransport() = default;
@@ -286,20 +349,30 @@ public:
             (void)net_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
         }
 
+        // Non-blocking connect so a dead server cannot stall the game
+        // thread for the full lwIP SYN-retry window.
+        u32 nb = 1;
+        (void)net_ioctl(sock, FIONBIO, &nb);
+
         struct sockaddr_in sa {};
         sa.sin_family = AF_INET;
         sa.sin_port = htons(port);
         sa.sin_addr = addr4;
 
-        if (net_connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa)) < 0) {
+        const s32 cr = net_connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa));
+        bool connected = (cr == 0);
+        if (!connected) {
+            const bool pending =
+                cr == -EINPROGRESS || cr == -EWOULDBLOCK || cr == -EAGAIN ||
+                errno == EINPROGRESS || errno == EWOULDBLOCK || errno == EAGAIN;
+            if (pending && wiiWaitConnected(sock, 10000)) connected = true;
+        }
+        if (!connected) {
             net_close(sock);
             return NetStatus::connect_failed;
         }
 
-        u32 nb = 1;
-        (void)net_ioctl(sock, FIONBIO, &nb);
-
-        fd_ = sock;
+        fd_ = sock;  // already non-blocking
         return NetStatus::ok;
     }
 
@@ -431,16 +504,33 @@ public:
             if (sock < 0) continue;
             const int nodelay = 1;
             (void)::setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-            if (::connect(sock, rp->ai_addr, rp->ai_addrlen) == 0) break;
+            // Bounded non-blocking connect (SOC service would otherwise
+            // block the game thread for the full SYN retry window).
+            const int fl0 = ::fcntl(sock, F_GETFL, 0);
+            if (fl0 >= 0) (void)::fcntl(sock, F_SETFL, fl0 | O_NONBLOCK);
+            const int cr = ::connect(sock, rp->ai_addr, rp->ai_addrlen);
+            bool connected = (cr == 0);
+            if (!connected && (errno == EINPROGRESS || errno == EWOULDBLOCK || errno == EAGAIN)) {
+                fd_set wfds;
+                FD_ZERO(&wfds);
+                FD_SET(sock, &wfds);
+                struct timeval tv {};
+                tv.tv_sec = 10;  // 10s bounded connect timeout
+                tv.tv_usec = 0;
+                if (::select(sock + 1, nullptr, &wfds, nullptr, &tv) > 0) {
+                    int soerr = 0;
+                    socklen_t sl = static_cast<socklen_t>(sizeof(soerr));
+                    connected = ::getsockopt(sock, SOL_SOCKET, SO_ERROR, &soerr, &sl) == 0 && soerr == 0;
+                }
+            }
+            if (connected) break;
             ::close(sock);
             sock = -1;
         }
         ::freeaddrinfo(result);
         if (sock < 0) return NetStatus::connect_failed;
 
-        const int flags = ::fcntl(sock, F_GETFL, 0);
-        if (flags >= 0) (void)::fcntl(sock, F_SETFL, flags | O_NONBLOCK);
-        fd_ = sock;
+        fd_ = sock;  // already non-blocking
         return NetStatus::ok;
     }
 
@@ -693,6 +783,30 @@ static bool ensureXboxNet() {
     return true;
 }
 
+static void xboxSetNonBlocking(int sock) {
+    unsigned long nb = 1;
+    (void)lwip_ioctl(sock, FIONBIO, &nb);
+}
+
+// Bounded wait for a non-blocking lwIP connect (10s), validated by SO_ERROR.
+static bool xboxWaitConnected(int sock) {
+    fd_set wfds;
+    FD_ZERO(&wfds);
+    FD_SET(sock, &wfds);
+    struct timeval tv {};
+    tv.tv_sec = 10;
+    tv.tv_usec = 0;
+    if (lwip_select(sock + 1, nullptr, &wfds, nullptr, &tv) <= 0) return false;
+    int soerr = 0;
+    socklen_t len = static_cast<socklen_t>(sizeof(soerr));
+    if (lwip_getsockopt(sock, SOL_SOCKET, SO_ERROR, &soerr, &len) != 0) return false;
+    return soerr == 0;
+}
+
+static bool xboxConnectPending() {
+    return errno == EINPROGRESS || errno == EWOULDBLOCK || errno == EAGAIN;
+}
+
 class XboxTcpTransport final : public ITransport {
 public:
     XboxTcpTransport() = default;
@@ -717,16 +831,17 @@ public:
             if (sock < 0) return NetStatus::connect_failed;
             const int nodelay = 1;
             (void)lwip_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+            xboxSetNonBlocking(sock);
             struct sockaddr_in sa {};
             sa.sin_family = AF_INET;
             sa.sin_port = lwip_htons(port);
             sa.sin_addr = addr;
-            if (lwip_connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa)) < 0) {
+            const int cr = lwip_connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa));
+            const bool ok = cr == 0 || (xboxConnectPending() && xboxWaitConnected(sock));
+            if (!ok) {
                 lwip_close(sock);
                 return NetStatus::connect_failed;
             }
-            unsigned long nb = 1;
-            (void)lwip_ioctl(sock, FIONBIO, &nb);
             fd_ = sock;
             return NetStatus::ok;
         }
@@ -737,16 +852,16 @@ public:
             if (sock < 0) continue;
             const int nodelay = 1;
             (void)lwip_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-            if (lwip_connect(sock, rp->ai_addr, rp->ai_addrlen) == 0) break;
+            xboxSetNonBlocking(sock);
+            const int cr = lwip_connect(sock, rp->ai_addr, rp->ai_addrlen);
+            if (cr == 0 || (xboxConnectPending() && xboxWaitConnected(sock))) break;
             lwip_close(sock);
             sock = -1;
         }
         lwip_freeaddrinfo(result);
         if (sock < 0) return NetStatus::connect_failed;
 
-        unsigned long nb = 1;
-        (void)lwip_ioctl(sock, FIONBIO, &nb);
-        fd_ = sock;
+        fd_ = sock;  // already non-blocking
         return NetStatus::ok;
     }
 
