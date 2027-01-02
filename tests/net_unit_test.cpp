@@ -1065,6 +1065,58 @@ void test_player_name_normalization() {
 
 }  // namespace
 
+void test_chat_and_metadata_regressions() {
+    // UTF-8 section sign + format code must remove exactly the two
+    // formatting bytes, never the first content character (regression:
+    // "§aHello" decoded to "ello").
+    const std::string utf8_section = "\xC2\xA7" "aHello";
+    expect_true(chat_json_to_plain(utf8_section) == "Hello",
+                "utf8 section code does not eat next char");
+    expect_true(chat_json_to_plain("\xA7" "aHello") == "Hello",
+                "latin1 section code does not eat next char");
+
+    // A long extra[] array must parse: the JSON depth counter used to
+    // increment without ever decrementing and rejected >48 nested values.
+    std::string deep = "{\"text\":\"x\",\"extra\":[";
+    for (int i = 0; i < 60; ++i) {
+        if (i) deep += ',';
+        deep += "\"s\"";
+    }
+    deep += "]}";
+    const std::string deep_out = chat_json_to_plain(deep);
+    expect_true(deep_out.size() == 1 + 60, "long chat extra array fully parsed");
+
+    // S1C Entity Metadata: flags byte (idx0), ItemEntity slot (idx10),
+    // XP orb value (idx7), terminator 0x7F.
+    ByteWriter mw;
+    mw.write_varint(77);
+    mw.write_u8((0 << 5) | 0);   // index 0, type 0 (byte flags)
+    mw.write_u8(0x01);           // burning
+    mw.write_u8((5 << 5) | 10);  // index 10, type 5 (slot)
+    mw.write_i16(260);           // diamond id
+    mw.write_u8(3);              // count
+    mw.write_u16(7);             // damage
+    mw.write_u8(0);              // no NBT
+    mw.write_u8((2 << 5) | 7);   // index 7, type 2 (int)
+    mw.write_i32(42);            // XP value
+    mw.write_u8(0x7F);
+    ByteReader mr(mw.data(), mw.size());
+    const auto md = decode_entity_metadata(mr);
+    expect_true(md.ok() && md.value.entity_id == 77 && md.value.entries.size() == 3,
+                "entity metadata decodes 3 entries");
+    if (md.ok() && md.value.entries.size() == 3) {
+        expect_true(md.value.entries[0].index == 0 && md.value.entries[0].int_value == 1,
+                    "metadata flags entry");
+        expect_true(md.value.entries[1].index == 10 &&
+                    md.value.entries[1].slot_value.block_id == 260 &&
+                    md.value.entries[1].slot_value.count == 3 &&
+                    md.value.entries[1].slot_value.damage == 7,
+                    "metadata item slot entry");
+        expect_true(md.value.entries[2].index == 7 && md.value.entries[2].int_value == 42,
+                    "metadata xp value entry");
+    }
+}
+
 int main() {
     test_varint_and_varlong();
     test_primitives_and_pos();
@@ -1080,6 +1132,7 @@ int main() {
     test_client_settings_movement();
     test_block_interaction();
     test_player_name_normalization();
+    test_chat_and_metadata_regressions();
     if (g_failed == 0) {
         std::printf("ALL NET UNIT TESTS PASSED\n");
         return 0;
