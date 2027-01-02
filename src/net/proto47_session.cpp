@@ -694,9 +694,10 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             SessionEvent ev; ev.kind = SessionEventKind::entity_head_look; ev.entityHeadLook = h.value; push_event(std::move(ev));
             return SessionStatus::ok;
         }
-        case 0x1C: { // Entity Metadata (skip)
-            const WireError e = decode_entity_metadata_skip(reader);
-            if (e != WireError::ok) { last_error_ = "bad entity metadata"; return SessionStatus::protocol_error; }
+        case 0x1C: { // Entity Metadata (stored for client-sync application)
+            const auto md = decode_entity_metadata(reader);
+            if (!md.ok()) { last_error_ = "bad entity metadata"; return SessionStatus::protocol_error; }
+            SessionEvent ev; ev.kind = SessionEventKind::entity_metadata; ev.entityMetadata = std::move(md.value); push_event(std::move(ev));
             return SessionStatus::ok;
         }
         case 0x40: {  // Disconnect (play)

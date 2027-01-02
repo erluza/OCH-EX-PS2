@@ -358,6 +358,26 @@ struct EntityStatusPacket {
     std::uint8_t status{0};
 };
 
+// One Protocol-47 entity-metadata entry (S1C). Type ids: 0 byte, 1 short,
+// 2 int, 3 float, 4 string, 5 slot, 6 position (3 ints), 7 rotation
+// (3 floats). Only the field matching `type` is populated.
+struct MetadataEntry {
+    std::uint8_t index{0};
+    std::uint8_t type{0};
+    std::int32_t int_value{0};
+    float float_value{0.0F};
+    std::string string_value;
+    SlotData slot_value{};
+    std::int32_t vec3i[3]{0, 0, 0};
+    float vec3f[3]{0.0F, 0.0F, 0.0F};
+};
+
+// S1C Entity Metadata.
+struct EntityMetadataPacket {
+    std::int32_t entity_id{0};
+    std::vector<MetadataEntry> entries;
+};
+
 // S0D Collect Item.
 struct CollectItemPacket {
     std::int32_t collected_entity_id{0};
@@ -496,6 +516,7 @@ ReadResult<CollectItemPacket> decode_collect_item(ByteReader& r) noexcept;
 ReadResult<EntityStatusPacket> decode_entity_status(ByteReader& r) noexcept;
 ReadResult<PlayerListItemPacket> decode_player_list_item(ByteReader& r) noexcept;
 WireError decode_entity_metadata_skip(ByteReader& r) noexcept;
+ReadResult<EntityMetadataPacket> decode_entity_metadata(ByteReader& r) noexcept;
 ReadResult<SlotData> decode_slot(ByteReader& r) noexcept;
 
 // Converts a 1.8 JSON chat component into the plain one-line text used by the

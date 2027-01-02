@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "net/block_interact.h"
+#include "net/block_remap.h"
 #include "net/chunk_writer.h"
 #include "platform/dialog.h"
 #include "platform/time.h"
@@ -45,6 +46,8 @@
 #include "world/entity/fireball.h"
 #include "world/entity/primed_tnt.h"
 #include "world/entity/falling_tile.h"
+#include "world/entity/item_entity.h"
+#include "world/entity/experience_orb.h"
 
 extern bool g_worldBuilt;
 
@@ -109,6 +112,17 @@ std::string resolve_login_username(const RemoteClientConfig& config) {
     normalizePlayerName(clean, sizeof(clean), g_playerName);
     if (clean[0] != '\0') return std::string(clean);
     return std::string("OCHPlayer");
+}
+
+// Wire slot -> engine item. Block items share the block-id space, so ids
+// below 256 go through the same Java->engine remap as chunk block states
+// (the four swapped slab/rail ids would otherwise render as each other).
+ItemInstance remoteSlotToItem(const proto47::SlotData& s) {
+    if (s.block_id < 0 || s.count == 0) return ItemInstance();
+    int id = s.block_id;
+    if (id < 256) id = block_java18_to_och(static_cast<std::uint8_t>(id));
+    return ItemInstance(static_cast<short>(id), static_cast<short>(s.count),
+                        static_cast<short>(s.damage));
 }
 
 }  // namespace
@@ -367,6 +381,8 @@ void RemoteClient::handle_event(World* world, const proto47::SessionEvent& ev) {
         }
         case proto47::SessionEventKind::entity_status:
             handle_entity_status(ev.entityStatus); break;
+        case proto47::SessionEventKind::entity_metadata:
+            handle_entity_metadata(ev.entityMetadata); break;
         case proto47::SessionEventKind::destroy_entities:
             handle_destroy_entities(ev.destroyEntities); break;
         case proto47::SessionEventKind::player_list_item:
@@ -873,12 +889,14 @@ void RemoteClient::handle_spawn_object(World* world, const proto47::SpawnObjectP
     }
 
     // Types whose state is fully described by this packet (position +
-    // optional velocity). Item stacks, XP values, item-frame orientation
-    // and armor-stand pose travel in Entity Metadata (skipped), so types
-    // 1 (item), 2 (XP orb), 19 (item frame) and 30 (armor stand) are not
-    // spawned yet.
+    // optional velocity), plus item/XP-orbs whose stack/value arrives in
+    // the Entity Metadata packet the server sends right after spawning.
+    // Item-frame orientation and armor-stand pose are metadata-only too
+    // but have no simple engine counterpart here, so 19/30 stay unspawned.
     ::Entity* e = nullptr;
     switch (pkt.type) {
+        case 1: e = new ItemEntity(&g_level); break;
+        case 2: e = new ExperienceOrb(&g_level); break;
         case 10: e = new Arrow(&g_level); break;
         case 11: e = new Throwable(&g_level, EntityTypes::IdSnowball); break;
         case 12: e = new Throwable(&g_level, EntityTypes::IdThrownEgg); break;
@@ -909,7 +927,16 @@ void RemoteClient::handle_spawn_object(World* world, const proto47::SpawnObjectP
                       static_cast<float>(pkt.vel_z) / 8000.0f);
     }
     g_level.addEntity(e);
-    remote_entities_[pkt.entity_id] = e;
+    // addEntity may have consumed the entity instead of listing it
+    // (drops::take merges ItemEntity drops under pool pressure and
+    // deletes them). Only track entities that are actually live;
+    // pointer-identity scan only, never dereference `e` here.
+    for (::Entity* live : g_level.entities) {
+        if (live == e) {
+            remote_entities_[pkt.entity_id] = e;
+            break;
+        }
+    }
 }
 
 void RemoteClient::handle_spawn_player(World* world, const proto47::SpawnPlayerPacket& pkt) {
@@ -1070,6 +1097,46 @@ void RemoteClient::handle_entity_head_look(const proto47::EntityHeadLookPacket& 
     if (!e->isMob()) return;
     // Head look turns the head only, not the body (yHeadRot is a Mob field).
     static_cast<::Mob*>(e)->yHeadRot = protoYawToDeg(pkt.yaw);
+}
+
+void RemoteClient::handle_entity_metadata(const proto47::EntityMetadataPacket& pkt) {
+    auto it = remote_entities_.find(pkt.entity_id);
+    if (it == remote_entities_.end() || !it->second) return;
+    ::Entity* e = it->second;
+    // The entity may have been deleted by the engine since it was mapped
+    // (drops::take on a just-spawned ItemEntity happens inside
+    // addEntity, before this packet is processed). Identity-check
+    // against the live list before dereferencing.
+    bool alive = false;
+    for (::Entity* live : g_level.entities) {
+        if (live == e) { alive = true; break; }
+    }
+    if (!alive) {
+        remote_entities_.erase(it);
+        return;
+    }
+
+    const int typeId = e->getEntityTypeId();
+    for (const proto47::MetadataEntry& entry : pkt.entries) {
+        // Index 0 is the shared Entity flags byte (1.8): bit0 burning,
+        // bit1 crouched, bit3 sprinting. Invisibility is a potion effect,
+        // not a flag, so it is intentionally not mapped here.
+        if (entry.index == 0 && entry.type == 0) {
+            const int flags = entry.int_value & 0xFF;
+            e->onFire = (flags & 0x01) ? 10000 : 0;
+            e->sneaking = (flags & 0x02) != 0;
+            continue;
+        }
+        // 1.8 DataWatcher layout: ItemEntity stack at index 10 (Slot),
+        // XPOrb value at index 7 (int).
+        if (typeId == EntityTypes::IdItemEntity &&
+            entry.index == 10 && entry.type == 5) {
+            static_cast<ItemEntity*>(e)->item = remoteSlotToItem(entry.slot_value);
+        } else if (typeId == EntityTypes::IdExperienceOrb &&
+                   entry.index == 7 && entry.type == 2) {
+            static_cast<ExperienceOrb*>(e)->setValue(entry.int_value);
+        }
+    }
 }
 
 void RemoteClient::handle_entity_status(const proto47::EntityStatusPacket& pkt) {

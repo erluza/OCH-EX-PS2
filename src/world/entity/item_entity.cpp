@@ -284,6 +284,11 @@ public:
 };
 
 void ItemEntity::tryPlayerPickup() {
+    // In a remote session every ItemEntity is server-spawned; the server
+    // decides pickups (S0D collect + S13 destroy). Local pickup would add
+    // ghost stacks to the inventory before the authoritative S2F/S30 sync.
+    extern bool g_remoteWorld;
+    if (g_remoteWorld) return;
     for (int i = 0; i < g_level.playerCount && !removed; i++) tryPickupBy(g_level.players[i]);
 }
 

@@ -1297,4 +1297,47 @@ WireError decode_entity_metadata_skip(ByteReader& r) noexcept {
     return skip_entity_metadata(r);
 }
 
+// Storing variant of the 1.8 data-watcher skip above: identical wire
+// walk and entry cap, but each value is kept for application (item
+// stacks on ItemEntity, XP value on ExperienceOrb, entity flags).
+ReadResult<EntityMetadataPacket> decode_entity_metadata(ByteReader& r) noexcept {
+    EntityMetadataPacket pkt{};
+    const auto id = r.read_varint();
+    if (!id.ok()) return {pkt, id.error};
+    pkt.entity_id = id.value;
+    for (int i = 0; i < 64; ++i) {
+        const auto b = r.read_u8();
+        if (!b.ok()) return {pkt, b.error};
+        if (b.value == 0x7F) return {std::move(pkt), WireError::ok};
+        MetadataEntry e{};
+        e.index = static_cast<std::uint8_t>(b.value & 0x1F);
+        e.type = static_cast<std::uint8_t>((b.value >> 5) & 0x07);
+        switch (e.type) {
+            case 0: { auto v = r.read_u8(); if (!v.ok()) return {pkt, v.error}; e.int_value = static_cast<std::int8_t>(v.value); break; }
+            case 1: { auto v = r.read_i16(); if (!v.ok()) return {pkt, v.error}; e.int_value = v.value; break; }
+            case 2: { auto v = r.read_i32(); if (!v.ok()) return {pkt, v.error}; e.int_value = v.value; break; }
+            case 3: { auto v = r.read_f32(); if (!v.ok()) return {pkt, v.error}; e.float_value = v.value; break; }
+            case 4: { auto v = r.read_string(32767U); if (!v.ok()) return {pkt, v.error}; e.string_value = v.value; break; }
+            case 5: { auto v = decode_slot(r); if (!v.ok()) return {pkt, v.error}; e.slot_value = v.value; break; }
+            case 6: {
+                auto x = r.read_i32(); if (!x.ok()) return {pkt, x.error};
+                auto y = r.read_i32(); if (!y.ok()) return {pkt, y.error};
+                auto z = r.read_i32(); if (!z.ok()) return {pkt, z.error};
+                e.vec3i[0] = x.value; e.vec3i[1] = y.value; e.vec3i[2] = z.value;
+                break;
+            }
+            case 7: {
+                auto x = r.read_f32(); if (!x.ok()) return {pkt, x.error};
+                auto y = r.read_f32(); if (!y.ok()) return {pkt, y.error};
+                auto z = r.read_f32(); if (!z.ok()) return {pkt, z.error};
+                e.vec3f[0] = x.value; e.vec3f[1] = y.value; e.vec3f[2] = z.value;
+                break;
+            }
+            default: return {pkt, WireError::invalid_length};
+        }
+        pkt.entries.push_back(std::move(e));
+    }
+    return {pkt, WireError::invalid_length};
+}
+
 }  // namespace och::net::proto47

@@ -139,6 +139,10 @@ bool ExperienceOrb::hurt(const DamageSource&, int damage) {
 
 void ExperienceOrb::playerTouch(Player* player) {
     if (level->isClientSide) return;
+    // Remote orbs are collected by the server; local XP gain would be a
+    // ghost reward (the server sends S1F Set Experience authoritatively).
+    extern bool g_remoteWorld;
+    if (g_remoteWorld) return;
     if (throwTime == 0 && player->takeXpDelay == 0) {
         player->takeXpDelay = 2;
         level->playSound(this, "random.orb", 0.1f,

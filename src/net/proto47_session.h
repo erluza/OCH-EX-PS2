@@ -71,6 +71,7 @@ enum class SessionEventKind : std::uint8_t {
     change_game_state,
     disconnected,
     entity_on_ground,
+    entity_metadata,
 };
 
 struct SessionEvent {
@@ -122,6 +123,7 @@ struct SessionEvent {
     ConfirmTransactionPacket confirmTransaction{};
     CustomPayloadPacket customPayload{};
     ChangeGameStatePacket gameState{};
+    EntityMetadataPacket entityMetadata{};
 };
 
 struct SessionConfig {
