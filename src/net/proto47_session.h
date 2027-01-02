@@ -70,6 +70,7 @@ enum class SessionEventKind : std::uint8_t {
     custom_payload,
     change_game_state,
     disconnected,
+    entity_on_ground,
 };
 
 struct SessionEvent {

@@ -10,7 +10,10 @@ namespace och::net::proto47 {
 namespace {
 
 // zlib (RFC1950) compression used by Protocol 47 once S03 Set Compression
-// has been received. Returns false on corruption / budget violation.
+// has been received. Uses the streaming API instead of the one-shot
+// compress2/uncompress helpers: nxdk's zlib is built Z_SOLO without
+// compress.c, so compress2/compressBound/uncompress do not exist on Xbox.
+// Returns false on corruption / budget violation.
 bool zlib_inflate(const std::uint8_t* src, std::size_t src_len,
                   std::size_t expected_len, std::vector<std::uint8_t>& out) {
     if (expected_len == 0U) {
@@ -18,32 +21,47 @@ bool zlib_inflate(const std::uint8_t* src, std::size_t src_len,
         return true;
     }
     out.resize(expected_len);
-    uLongf dest_len = static_cast<uLongf>(expected_len);
-    const int z = ::uncompress(out.data(), &dest_len,
-                               reinterpret_cast<const Bytef*>(src),
-                               static_cast<uLong>(src_len));
-    if (z != Z_OK) {
+    z_stream strm{};
+    strm.next_in = const_cast<Bytef*>(reinterpret_cast<const Bytef*>(src));
+    strm.avail_in = static_cast<uInt>(src_len);
+    strm.next_out = out.data();
+    strm.avail_out = static_cast<uInt>(expected_len);
+    if (::inflateInit(&strm) != Z_OK) {
         out.clear();
         return false;
     }
-    out.resize(static_cast<std::size_t>(dest_len));
+    const int z = ::inflate(&strm, Z_FINISH);
+    const unsigned long total = strm.total_out;
+    ::inflateEnd(&strm);
+    if (z != Z_STREAM_END && z != Z_OK) {
+        out.clear();
+        return false;
+    }
+    out.resize(static_cast<std::size_t>(total));
     return true;
 }
 
 bool zlib_deflate(const std::uint8_t* src, std::size_t src_len,
                   std::vector<std::uint8_t>& out) {
-    const uLong bound = ::compressBound(static_cast<uLong>(src_len));
-    out.resize(static_cast<std::size_t>(bound));
-    uLongf dest_len = static_cast<uLongf>(bound);
-    const int z = ::compress2(out.data(), &dest_len,
-                              reinterpret_cast<const Bytef*>(src),
-                              static_cast<uLong>(src_len),
-                              Z_DEFAULT_COMPRESSION);
-    if (z != Z_OK) {
+    z_stream strm{};
+    if (::deflateInit(&strm, Z_DEFAULT_COMPRESSION) != Z_OK) {
         out.clear();
         return false;
     }
-    out.resize(static_cast<std::size_t>(dest_len));
+    const uLong bound = ::deflateBound(&strm, static_cast<uLong>(src_len));
+    out.resize(static_cast<std::size_t>(bound));
+    strm.next_in = const_cast<Bytef*>(reinterpret_cast<const Bytef*>(src));
+    strm.avail_in = static_cast<uInt>(src_len);
+    strm.next_out = out.data();
+    strm.avail_out = static_cast<uInt>(bound);
+    const int z = ::deflate(&strm, Z_FINISH);
+    const unsigned long total = strm.total_out;
+    ::deflateEnd(&strm);
+    if (z != Z_STREAM_END) {
+        out.clear();
+        return false;
+    }
+    out.resize(static_cast<std::size_t>(total));
     return true;
 }
 
@@ -636,10 +654,14 @@ SessionStatus Proto47Session::dispatch_play(std::int32_t packet_id,
             SessionEvent ev; ev.kind = SessionEventKind::destroy_entities; ev.destroyEntities = std::move(d.value); push_event(std::move(ev));
             return SessionStatus::ok;
         }
-        case 0x14: { // Entity (onGround only)
+        case 0x14: { // Entity (onGround only). Reuses the rel-move payload
+                     // with zero deltas; only entity_id/on_ground are set.
             const auto id = reader.read_varint(); if (!id.ok()) { last_error_ = "bad entity"; return SessionStatus::protocol_error; }
             const auto og = reader.read_bool(); if (!og.ok()) { last_error_ = "bad entity"; return SessionStatus::protocol_error; }
-            (void)id; (void)og;
+            SessionEvent ev; ev.kind = SessionEventKind::entity_on_ground;
+            ev.entityRelMove.entity_id = id.value;
+            ev.entityRelMove.on_ground = og.value;
+            push_event(std::move(ev));
             return SessionStatus::ok;
         }
         case 0x15: { // Entity Relative Move
