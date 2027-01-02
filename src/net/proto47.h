@@ -58,6 +58,7 @@ enum class ClientboundId : std::int32_t {
     play_confirm_transaction = 0x32,
     play_set_slot = 0x2F,
     play_window_items = 0x30,
+    play_player_list_item = 0x38,
 };
 
 struct HandshakePacket {

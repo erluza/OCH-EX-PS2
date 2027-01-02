@@ -19,6 +19,8 @@
 #include "net/movement_math.h"
 #include "net/proto47.h"
 #include "net/proto47_session.h"
+#include "net/proto47_server.h"
+#include "net/server_session.h"
 #include "net/transport.h"
 #include "net/wire_codec.h"
 #include "platform/dialog.h"
@@ -1243,6 +1245,246 @@ void test_master_directory_parse() {
     CHECK(none.empty());
 }
 
+// ---- server-side Protocol 47 session (H1) ----
+
+namespace {
+
+struct SrvLoopTransport : public ITransport {
+    std::string in;
+    std::string sent;
+    std::size_t pos = 0;
+    bool up = true;
+
+    NetStatus connect(std::string_view, std::uint16_t) override {
+        up = true;
+        return NetStatus::ok;
+    }
+    void disconnect() noexcept override { up = false; }
+    bool is_connected() const noexcept override { return up; }
+    NetStatus send_all(const std::uint8_t* d, std::size_t n) override {
+        if (up) sent.append(reinterpret_cast<const char*>(d), n);
+        return NetStatus::ok;
+    }
+    RecvResult recv_some(std::uint8_t* dst, std::size_t max) override {
+        if (!up) return {0, NetStatus::disconnected};
+        if (pos >= in.size()) return {0, NetStatus::would_block};
+        const std::size_t n = std::min(max, in.size() - pos);
+        std::memcpy(dst, in.data() + pos, n);
+        pos += n;
+        return {n, NetStatus::ok};
+    }
+    void feed(const std::vector<std::uint8_t>& f) {
+        in.append(reinterpret_cast<const char*>(f.data()), f.size());
+    }
+};
+
+struct CapFrame {
+    std::int32_t id = 0;
+    std::vector<std::uint8_t> payload;
+};
+
+std::vector<CapFrame> split_server_frames(const std::string& s) {
+    std::vector<CapFrame> out;
+    std::size_t off = 0;
+    while (off < s.size()) {
+        const FramePeekResult pk = peek_packet_frame(
+            reinterpret_cast<const std::uint8_t*>(s.data()) + off, s.size() - off);
+        if (pk.error != WireError::ok || !pk.complete) break;
+        const std::size_t total = pk.header_bytes + pk.body_bytes;
+        const std::uint8_t* body =
+            reinterpret_cast<const std::uint8_t*>(s.data()) + off + pk.header_bytes;
+        ByteReader idr(body, pk.body_bytes);
+        const auto id = idr.read_varint();
+        out.push_back({id.value,
+                       std::vector<std::uint8_t>(body + idr.position(),
+                                                body + pk.body_bytes)});
+        off += total;
+    }
+    return out;
+}
+
+}  // namespace
+
+void test_server_session_login_status_play() {
+    using namespace och::net;
+    using namespace och::net::proto47;
+    using namespace och::net::srv;
+
+    // ---- login -> play + clientbound encoders round-trip ----
+    auto* loop = new SrvLoopTransport();
+    ServerSession sess{std::unique_ptr<ITransport>(loop)};
+
+    HandshakePacket hs{};
+    hs.protocol_version = 47;
+    hs.server_address = "127.0.0.1";
+    hs.server_port = 25565;
+    hs.next_state = ConnState::login;
+    loop->feed(encode_handshake(hs));
+    loop->feed(encode_login_start("Ramiro"));
+
+    std::vector<InEvent> ev;
+    sess.pump(ev);
+    bool got_hs = false, got_login = false;
+    for (const auto& e : ev) {
+        if (e.kind == InEvent::Handshake) got_hs = true;
+        if (e.kind == InEvent::LoginStart && e.text == "Ramiro") got_login = true;
+    }
+    CHECK(got_hs);
+    CHECK(got_login);
+    CHECK(sess.state() == ServerState::Login);
+
+    const std::string uuid = deterministic_player_uuid("Ramiro");
+    sess.send_login_success(uuid, "Ramiro");
+    CHECK(sess.state() == ServerState::Play);
+
+    JoinGamePacket j{};
+    j.entity_id = 100;
+    j.gamemode = 0;
+    j.dimension = 0;
+    j.difficulty = 1;
+    j.max_players = 8;
+    j.level_type = "default";
+    j.reduced_debug_info = false;
+    sess.send_join_game(j);
+    sess.send_spawn_position(BlockPos{8, 64, 8});
+    PlayerPosLookPacket pl{};
+    pl.x = 8.5; pl.y = 64.0; pl.z = 8.5; pl.yaw = 0.0f; pl.pitch = 0.0f;
+    sess.send_position_look(pl, 0);
+    sess.send_keep_alive(1234);
+    sess.send_chat("{\"text\":\"hi\"}", 0);
+    UpdateHealthPacket hp{};
+    hp.health = 20.0f; hp.food = 20; hp.saturation = 5.0f;
+    sess.send_health(hp);
+    sess.send_player_info_add(uuid, "Ramiro", 0, 5);
+
+    const auto frames = split_server_frames(loop->sent);
+    const std::vector<int> expected = {0x02, 0x01, 0x05, 0x08, 0x00, 0x02, 0x06, 0x38};
+    CHECK(frames.size() == expected.size());
+    for (std::size_t i = 0; i < expected.size() && i < frames.size(); ++i)
+        CHECK(frames[i].id == expected[i]);
+
+    {
+        ByteReader r(frames[0].payload.data(), frames[0].payload.size());
+        const auto v = decode_login_success(r);
+        CHECK(v.ok() && v.value.username == "Ramiro" && v.value.uuid == uuid);
+    }
+    {
+        ByteReader r(frames[1].payload.data(), frames[1].payload.size());
+        const auto v = decode_join_game(r);
+        CHECK(v.ok() && v.value.entity_id == 100 && v.value.max_players == 8 &&
+              v.value.level_type == "default");
+    }
+    {
+        ByteReader r(frames[2].payload.data(), frames[2].payload.size());
+        const auto p = decode_spawn_position(r);
+        CHECK(p.ok() && p.value.x == 8 && p.value.y == 64 && p.value.z == 8);
+    }
+    {
+        ByteReader r(frames[3].payload.data(), frames[3].payload.size());
+        const auto p = decode_clientbound_pos_look(r);
+        CHECK(p.ok() && std::fabs(p.value.x - 8.5) < 1e-9 &&
+              std::fabs(p.value.z - 8.5) < 1e-9);
+    }
+    {
+        ByteReader r(frames[4].payload.data(), frames[4].payload.size());
+        CHECK(decode_keep_alive(r).value == 1234);
+    }
+    {
+        ByteReader r(frames[5].payload.data(), frames[5].payload.size());
+        const auto c = decode_chat(r);
+        CHECK(c.ok() && c.value.find("hi") != std::string::npos);
+    }
+    {
+        ByteReader r(frames[6].payload.data(), frames[6].payload.size());
+        CHECK(decode_update_health(r).value.food == 20);
+    }
+    {
+        ByteReader r(frames[7].payload.data(), frames[7].payload.size());
+        const auto pi = decode_player_list_item(r);
+        CHECK(pi.ok() && pi.value.action == 0 && pi.value.entries.size() == 1 &&
+              pi.value.entries[0].name == "Ramiro");
+    }
+
+    // ---- status/ping ----
+    auto* loop2 = new SrvLoopTransport();
+    ServerSession s2{std::unique_ptr<ITransport>(loop2)};
+    HandshakePacket hs2{};
+    hs2.protocol_version = 47;
+    hs2.server_address = "";
+    hs2.server_port = 25565;
+    hs2.next_state = ConnState::status;
+    loop2->feed(encode_handshake(hs2));
+    std::vector<InEvent> ev2;
+    s2.pump(ev2);
+    CHECK(s2.state() == ServerState::Status);
+    ByteWriter empty;
+    loop2->feed(frame_packet(0x00, empty));  // status request
+    ByteWriter pingw;
+    pingw.write_i64(987654321LL);
+    loop2->feed(frame_packet(0x01, pingw));  // status ping
+    s2.pump(ev2);
+    bool got_req = false, got_ping = false;
+    std::int64_t ping_id = 0;
+    for (const auto& e : ev2) {
+        if (e.kind == InEvent::StatusRequest) got_req = true;
+        if (e.kind == InEvent::Ping) { got_ping = true; ping_id = e.ping_id; }
+    }
+    CHECK(got_req && got_ping && ping_id == 987654321LL);
+    s2.send_status_response("{\"version\":{\"protocol\":47}}");
+    s2.send_pong(987654321LL);
+    const auto f2 = split_server_frames(loop2->sent);
+    CHECK(f2.size() == 2);
+    {
+        ByteReader r(f2[0].payload.data(), f2[0].payload.size());
+        const auto s = r.read_string();
+        CHECK(s.ok() && s.value.find("\"protocol\":47") != std::string::npos);
+    }
+    {
+        ByteReader r(f2[1].payload.data(), f2[1].payload.size());
+        CHECK(r.read_i64().value == 987654321LL);
+    }
+
+    // ---- inbound play packets via the real client encoders ----
+    auto* loop3 = new SrvLoopTransport();
+    ServerSession s3{std::unique_ptr<ITransport>(loop3)};
+    loop3->feed(encode_handshake(hs));  // login-state handshake
+    loop3->feed(encode_login_start("P"));
+    std::vector<InEvent> pre;
+    s3.pump(pre);
+    s3.send_login_success(deterministic_player_uuid("P"), "P");
+
+    ClientSettingsPacket cs{};
+    cs.locale = "es_ES";
+    cs.view_distance = 6;
+    cs.chat_mode = 0;
+    cs.chat_colors = true;
+    cs.displayed_skin_parts = 127;
+    loop3->feed(encode_client_settings(cs));
+    loop3->feed(encode_chat("hola"));
+    loop3->feed(encode_keep_alive(555));
+    PlayerPosLookPacket mv{};
+    mv.x = 1.5; mv.y = 65.0; mv.z = 2.5; mv.yaw = 90.0f; mv.pitch = 10.0f;
+    mv.on_ground = true;
+    loop3->feed(encode_player_pos_look(mv));
+    loop3->feed(encode_client_status(ClientStatusPacket{0}));
+
+    std::vector<InEvent> ev3;
+    s3.pump(ev3);
+    bool m_chat = false, m_ka = false, m_mv = false, m_set = false, m_st = false;
+    for (const auto& e : ev3) {
+        if (e.kind == InEvent::Chat && e.text == "hola") m_chat = true;
+        if (e.kind == InEvent::KeepAlive && e.keepalive_id == 555) m_ka = true;
+        if (e.kind == InEvent::Movement &&
+            std::fabs(e.move.x - 1.5) < 1e-9 && e.on_ground)
+            m_mv = true;
+        if (e.kind == InEvent::ClientSettings && e.settings.locale == "es_ES" &&
+            e.settings.view_distance == 6)
+            m_set = true;
+        if (e.kind == InEvent::ClientStatus && e.client_status.action == 0) m_st = true;
+    }
+    CHECK(m_chat && m_ka && m_mv && m_set && m_st);
+}
+
 int main() {
     test_varint_and_varlong();
     test_primitives_and_pos();
@@ -1261,6 +1503,7 @@ int main() {
     test_chat_and_metadata_regressions();
     test_master_room_and_relay();
     test_master_directory_parse();
+    test_server_session_login_status_play();
     if (g_failed == 0) {
         std::printf("ALL NET UNIT TESTS PASSED\n");
         return 0;
