@@ -1,5 +1,11 @@
 #include "net/transport.h"
 
+// platform.h maps the PSP compiler's __psp__ to PLATFORM_PSP (the PSP
+// root Makefile, unlike every other platform Makefile, never passes a
+// -DPLATFORM_* flag). Without this the PLATFORM_PSP branch below is
+// silently compiled out and PSP gets the NullTransport.
+#include "platform/platform.h"
+
 #if ((defined(PLATFORM_PC) || defined(PLATFORM_ANDROID)) && !defined(_WIN32)) || defined(PLATFORM_PS2)
 
 #include <cerrno>
@@ -221,10 +227,10 @@ std::unique_ptr<ITransport> create_default_transport() {
 #include <string>
 
 #include <network.h>
-
-#ifndef POLLOUT
-#define POLLOUT 0x0004
-#endif
+// libogc's POLLOUT (0x0008 via POLLWRNORM) lives in poll.h, which
+// network.h does not pull in. Include it instead of guessing a value:
+// a wrong events mask makes net_poll never report writability.
+#include <poll.h>
 
 namespace och::net {
 
@@ -254,12 +260,18 @@ public:
 
         const std::string host_str(host);
         struct hostent* he = net_gethostbyname(host_str.c_str());
-        if (!he || !he->h_addr_list || !he->h_addr_list[0]) {
+        if (!he || !he->h_addr_list || !he->h_addr_list[0] ||
+            he->h_addrtype != AF_INET || he->h_length != (int)sizeof(struct in_addr)) {
             return NetStatus::resolve_failed;
         }
 
         const s32 sock = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
         if (sock < 0) return NetStatus::connect_failed;
+
+        {
+            const int nodelay = 1;
+            (void)net_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+        }
 
         struct sockaddr_in sa {};
         sa.sin_family = AF_INET;
@@ -385,7 +397,7 @@ public:
         const std::string port_str = std::to_string(port);
 
         struct addrinfo hints{};
-        hints.ai_family = AF_UNSPEC;
+        hints.ai_family = AF_INET;  // libctru's SOC service is IPv4-only
         hints.ai_socktype = SOCK_STREAM;
         struct addrinfo* result = nullptr;
         if (::getaddrinfo(host_str.c_str(), port_str.c_str(), &hints, &result) != 0 || result == nullptr) {
@@ -477,50 +489,54 @@ std::unique_ptr<ITransport> create_default_transport() {
 #include <pspsdk.h>
 #include <sys/socket.h>
 #include <sys/select.h>
+#include <sys/time.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
-#include <netdb.h>
-#include <fcntl.h>
 #include <unistd.h>
-
-#ifndef MSG_NOSIGNAL
-#define MSG_NOSIGNAL 0
-#endif
 
 namespace och::net {
 
 namespace {
 
-static bool g_pspNetReady = false;
-static bool g_pspNetTried = false;
+static bool g_pspStackReady = false;
 
 static bool ensurePspNet() {
-    if (g_pspNetReady) return true;
-    if (g_pspNetTried) return false;
-    g_pspNetTried = true;
-
-    sceUtilityLoadNetModule(PSP_NET_MODULE_COMMON);
-    sceUtilityLoadNetModule(PSP_NET_MODULE_INET);
-
-    if (pspSdkInetInit() != 0) return false;
-
-    // Best-effort: connect to the first configured access point profile.
-    if (sceNetApctlConnect(1) == 0) {
-        for (int i = 0; i < 600; ++i) { // ~30s max
-            int state = 0;
-            if (sceNetApctlGetState(&state) != 0) break;
-            if (state == 4) { // GOT_IP
-                g_pspNetReady = true;
-                return true;
-            }
-            sceKernelDelayThread(50 * 1000);
-        }
+    if (!g_pspStackReady) {
+        sceUtilityLoadNetModule(PSP_NET_MODULE_COMMON);
+        sceUtilityLoadNetModule(PSP_NET_MODULE_INET);
+        if (pspSdkInetInit() != 0) return false;
+        g_pspStackReady = true;
     }
 
-    // Stack may already be usable even if APCTL did not report GOT_IP here.
-    g_pspNetReady = true;
-    return true;
+    int state = 0;
+    if (sceNetApctlGetState(&state) == 0 && state == PSP_NET_APCTL_STATE_GOT_IP) return true;
+
+    // (Re)connect the first configured profile when idle, then wait for an
+    // IP. A timed-out attempt leaves the stack initialized (but reports
+    // failure) so the next connect() retries APCTL instead of the process
+    // being stuck without network until restart.
+    if (state == PSP_NET_APCTL_STATE_DISCONNECTED) {
+        if (sceNetApctlConnect(1) != 0) return false;
+    }
+    for (int i = 0; i < 600; ++i) {  // ~30s max
+        if (sceNetApctlGetState(&state) != 0) break;
+        if (state == PSP_NET_APCTL_STATE_GOT_IP) return true;
+        sceKernelDelayThread(50 * 1000);
+    }
+    return false;
+}
+
+// PSP has no getaddrinfo: numeric IPv4 via inet_aton, names via the
+// sceNetResolver service (the PSPSDK resolver sample's pattern).
+static bool resolvePspHost(const std::string& host, struct in_addr* out) {
+    if (inet_aton(host.c_str(), out) != 0) return true;
+    int rid = -1;
+    char buf[1024];
+    if (sceNetResolverCreate(&rid, buf, sizeof(buf)) < 0) return false;
+    const int rc = sceNetResolverStartNtoA(rid, host.c_str(), out, 2, 3);
+    sceNetResolverDelete(rid);
+    return rc >= 0;
 }
 
 class PspTcpTransport final : public ITransport {
@@ -533,31 +549,24 @@ public:
         if (!ensurePspNet()) return NetStatus::connect_failed;
 
         const std::string host_str(host);
-        const std::string port_str = std::to_string(port);
+        struct in_addr addr{};
+        if (!resolvePspHost(host_str, &addr)) return NetStatus::resolve_failed;
 
-        struct addrinfo hints{};
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_socktype = SOCK_STREAM;
-        struct addrinfo* result = nullptr;
-        if (::getaddrinfo(host_str.c_str(), port_str.c_str(), &hints, &result) != 0 || result == nullptr) {
-            return NetStatus::resolve_failed;
-        }
-
-        int sock = -1;
-        for (struct addrinfo* rp = result; rp != nullptr; rp = rp->ai_next) {
-            sock = ::socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
-            if (sock < 0) continue;
-            const int nodelay = 1;
-            (void)::setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
-            if (::connect(sock, rp->ai_addr, rp->ai_addrlen) == 0) break;
-            ::close(sock);
-            sock = -1;
-        }
-        ::freeaddrinfo(result);
+        const int sock = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (sock < 0) return NetStatus::connect_failed;
+        const int nodelay = 1;
+        (void)::setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
-        const int flags = ::fcntl(sock, F_GETFL, 0);
-        if (flags >= 0) (void)::fcntl(sock, F_SETFL, flags | O_NONBLOCK);
+        struct sockaddr_in sa{};
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons(port);
+        sa.sin_addr = addr;
+        if (::connect(sock, reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa)) != 0) {
+            ::close(sock);
+            return NetStatus::connect_failed;
+        }
+        // PSP inet sockets have no working ioctl/FIONBIO path here, so the
+        // socket stays blocking and recv_some() gates with select().
         fd_ = sock;
         return NetStatus::ok;
     }
@@ -591,6 +600,15 @@ public:
     RecvResult recv_some(std::uint8_t* dst, std::size_t max_bytes) override {
         if (fd_ < 0) return {0U, NetStatus::disconnected};
         if (dst == nullptr || max_bytes == 0U) return {0U, NetStatus::ok};
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(fd_, &rfds);
+        struct timeval tv {};
+        tv.tv_sec = 0;
+        tv.tv_usec = 0;
+        const int pr = ::select(fd_ + 1, &rfds, nullptr, nullptr, &tv);
+        if (pr == 0) return {0U, NetStatus::would_block};
+        if (pr < 0) { disconnect(); return {0U, NetStatus::io_error}; }
         const ssize_t n = ::recv(fd_, dst, max_bytes, 0);
         if (n > 0) return {static_cast<std::size_t>(n), NetStatus::ok};
         if (n == 0) { disconnect(); return {0U, NetStatus::disconnected}; }
@@ -625,8 +643,14 @@ std::unique_ptr<ITransport> create_default_transport() {
 #include <lwip/inet.h>
 #include <lwip/sys.h>
 
-#ifndef MSG_NOSIGNAL
-#define MSG_NOSIGNAL 0
+// The Windows headers pulled in via lwIP's arch layer define connect/
+// disconnect as macros, which collide with ITransport::connect()/
+// disconnect() (same collision the PS2 block undefs above).
+#ifdef connect
+#undef connect
+#endif
+#ifdef disconnect
+#undef disconnect
 #endif
 
 namespace och::net {
@@ -661,9 +685,11 @@ public:
         if (lwip_getaddrinfo(host_str.c_str(), port_str.c_str(), &hints, &result) != 0 || result == nullptr) {
             // Fallback: numeric IPv4 only
             struct in_addr addr {};
-            if (lwip_inet_aton(host_str.c_str(), &addr) == 0) return NetStatus::resolve_failed;
+            if (inet_aton(host_str.c_str(), &addr) == 0) return NetStatus::resolve_failed;
             const int sock = lwip_socket(AF_INET, SOCK_STREAM, 0);
             if (sock < 0) return NetStatus::connect_failed;
+            const int nodelay = 1;
+            (void)lwip_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
             struct sockaddr_in sa {};
             sa.sin_family = AF_INET;
             sa.sin_port = lwip_htons(port);

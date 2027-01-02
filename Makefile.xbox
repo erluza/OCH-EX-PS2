@@ -16,10 +16,10 @@ XB_SRCS  = $(filter-out $(PSP_ONLY_SRCS),$(GAME_SRCS)) \
 CXX      = $(N)/bin/nxdk-cxx
 CXXFLAGS = -std=gnu++17 -O2 -fno-exceptions -fbuiltin -fno-math-errno -ffunction-sections -fdata-sections -Wall -Wno-mismatched-tags -Wno-c++11-narrowing -MMD -MP -DPLATFORM_XBOX -DXBOX -DNXDK \
            -Isrc/platform/xbox/include -Isrc -include posix_xbox.h -I$(OUT)/shaders -I$(N)/lib/libpng/libpng -I$(N)/lib/libpng -I$(N)/lib/zlib/zlib \
-           -I$(N)/lib/sdl/SDL2/include $(EXTRA_CFLAGS)
+           -I$(N)/lib/sdl/SDL2/include -I$(N)/lib/net/lwip/src/include -I$(N)/lib/net/nforceif/include -I$(N)/lib/net/nvnetdrv $(EXTRA_CFLAGS)
 LDFLAGS  = -include:_automount_d_drive -stack:524288 -opt:ref -map:$(OUT)/mcxbox.map
 LIBS     = $(addprefix $(N)/lib/,libc++.lib SDL2.lib png.lib zlib.lib pbkit.lib nxdk_hal.lib nxdk_usb.lib nxdk.lib \
-           nxdk_automount_d.lib winapi.lib winmm.lib xboxrt.lib pdclib.lib xboxkrnl.lib)
+           nxdk_net.lib nxdk_automount_d.lib winapi.lib winmm.lib xboxrt.lib pdclib.lib xboxkrnl.lib)
 OBJS     = $(XB_SRCS:%.cpp=$(OUT)/%.obj)
 VSH      = $(patsubst src/render/nv2a/%,$(OUT)/shaders/%.inl,$(wildcard src/render/nv2a/*.vsh))
 
@@ -43,7 +43,13 @@ $(DISC)/data/.made: $(shell find data -type f -not -path 'data/sound/*' | sed 's
 	ln data-wii/sound/music*.bin data-wii/sound/cds.bin data-gc/sound/*.bin $(DISC)/data/sound/
 	touch $@
 
-$(EXE): $(OBJS)
+# nxdk_net.lib (lwIP) is not built by packaging/get_nxdk.sh's samples;
+# build it on demand through the nxdk root makefile (which includes
+# lib/net/Makefile) when it is missing.
+$(N)/lib/nxdk_net.lib:
+	PATH="$(N)/bin:$$PATH" $(MAKE) -C $(N) NXDK_DIR=$(N) $(N)/lib/nxdk_net.lib
+
+$(EXE): $(OBJS) $(N)/lib/nxdk_net.lib
 	$(N)/bin/nxdk-link $(LDFLAGS) -out:$@ $^ $(LIBS)
 
 $(OUT)/shaders/%.vsh.inl: src/render/nv2a/%.vsh
